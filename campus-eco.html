@@ -58,8 +58,8 @@
     </div>
     <div class="kpi-card green">
       <div class="kpi-label">📍 Speed</div>
-      <div class="kpi-value">9.2</div>
-      <div class="kpi-sub">mph — governed</div>
+      <div class="kpi-value" id="top-speed">9.2</div>
+      <div class="kpi-sub">mph — walkway governed</div>
     </div>
   </div>
 
@@ -67,8 +67,25 @@
   <div class="card">
     <div class="section-header">
       <h2><span class="card-icon">🗺️</span> Today's Delivery Route</h2>
-      <button type="button" id="claim-delivery" class="btn btn-gold">⚡ Claim Next Delivery</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="toggle-route-options" class="btn btn-ghost btn-sm">⚙️ Route Options</button>
+        <button type="button" id="claim-delivery" class="btn btn-gold">⚡ Claim Next Delivery</button>
+      </div>
     </div>
+
+    <!-- JQUERY SLIDE-OUT OPTIONS PANEL (Task 2.2) -->
+    <div id="route-options-panel" class="slide-panel">
+      <div class="slide-panel-grid">
+        <label class="checkbox-label">
+          <input type="checkbox" id="urgent-only-filter"> Show Urgent Priority Shipments Only
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="governor-check" checked> Enforce 12 mph Pedestrian Corridor Speed Governor
+        </label>
+        <span style="font-size:0.8rem;color:var(--muted);">Zone Order: Ellis Hub → Library → CSU → Residence Halls</span>
+      </div>
+    </div>
+
     <div class="table-wrap">
       <table>
         <thead>
@@ -124,27 +141,48 @@
 
   <!-- TELEMETRY -->
   <div class="card">
-    <h2><span class="card-icon">📡</span> Live GPS Telemetry</h2>
+    <div class="section-header">
+      <h2><span class="card-icon">📡</span> Live GPS Telemetry &amp; Campus Corridor Tracker</h2>
+      <span id="telemetry-updated" style="font-size:0.78rem;color:var(--muted);">Streaming from /api/telemetry…</span>
+    </div>
     <div class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">📍 Latitude</div>
-        <div class="kpi-value" style="font-size:1.1rem;">44.1472°N</div>
+        <div class="kpi-value" id="telemetry-lat" style="font-size:1.1rem;">44.147218°N</div>
         <div class="kpi-sub">MNSU Mankato Campus</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">📍 Longitude</div>
-        <div class="kpi-value" style="font-size:1.1rem;">93.9989°W</div>
-        <div class="kpi-sub">Ellis Ave Corridor</div>
+        <div class="kpi-value" id="telemetry-lng" style="font-size:1.1rem;">93.998780°W</div>
+        <div class="kpi-sub">Pedestrian Corridor</div>
       </div>
       <div class="kpi-card green">
         <div class="kpi-label">🌿 CO₂ Saved</div>
-        <div class="kpi-value">2.4</div>
+        <div class="kpi-value" id="crew-co2">2.4</div>
         <div class="kpi-sub">lbs vs diesel truck</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">🛣️ Range Left</div>
-        <div class="kpi-value">31</div>
+        <div class="kpi-value" id="telemetry-range">31</div>
         <div class="kpi-sub">miles on current charge</div>
+      </div>
+    </div>
+
+    <!-- ANIMATED TRANSIT CART CORRIDOR MAP (Task 2.2 + Task 3.2) -->
+    <div class="corridor-map">
+      <div class="corridor-header">
+        <span><strong>Active Corridor Stop:</strong> <span id="telemetry-dest">Memorial Library Corridor</span></span>
+        <span>Live jQuery Marker Position</span>
+      </div>
+      <div class="corridor-track">
+        <div class="cart-marker" id="cart-marker">🛺 EcoCart 04</div>
+      </div>
+      <div class="corridor-stops">
+        <span>Ellis Ave Hub</span>
+        <span>Memorial Library</span>
+        <span>Student Union</span>
+        <span>Julia Sears</span>
+        <span>Trafton Science</span>
       </div>
     </div>
   </div>

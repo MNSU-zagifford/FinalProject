@@ -1,22 +1,27 @@
 <?php
 // ========================================================
 // CIS 483 / 583 - MNSU CampusEco
-// Phase 3: Task 3.4 - Packages API Endpoint
-// Author: Pratik Niroula
+// Phase 3: Task 3.4 - Packages API Endpoint (PDO Transactions)
+// Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
 
 require_once __DIR__ . '/db.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 
+if ($method === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
+
 // Fallback sample data if MySQL database is not connected
 if (!$pdo) {
     echo json_encode([
         'status' => 'mock',
         'packages' => [
-            ['tracking' => 'PKG10234', 'destination' => 'Julia Sears Residence', 'priority' => 'Normal', 'status' => 'Loaded'],
-            ['tracking' => 'PKG39281', 'destination' => 'Centennial Student Union', 'priority' => 'Urgent', 'status' => 'En Route'],
-            ['tracking' => 'PKG57321', 'destination' => 'Memorial Library', 'priority' => 'Normal', 'status' => 'Received']
+            ['tracking' => 'PKG10234', 'destination' => 'Julia Sears Residence Hall', 'priority' => 'Normal', 'status' => 'Loaded', 'signedBy' => null],
+            ['tracking' => 'PKG39281', 'destination' => 'Centennial Student Union — Locker Array A', 'priority' => 'Urgent', 'status' => 'En Route', 'signedBy' => null],
+            ['tracking' => 'PKG57321', 'destination' => 'Memorial Library', 'priority' => 'Normal', 'status' => 'Received', 'signedBy' => null]
         ]
     ]);
     exit();
@@ -24,15 +29,15 @@ if (!$pdo) {
 
 // 1. GET: Fetch all packages
 if ($method === 'GET') {
-    $stmt = $pdo->query('SELECT tracking_number AS tracking, destination, size, weight, priority, status FROM packages ORDER BY id DESC');
+    $stmt = $pdo->query('SELECT tracking_number AS tracking, destination, size, weight, priority, status, signed_by AS signedBy, signed_at AS signedAt FROM packages ORDER BY id DESC');
     $rows = $stmt->fetchAll();
     echo json_encode(['status' => 'success', 'packages' => $rows]);
     exit();
 }
 
-// 2. POST: Add a new package
+// 2. POST: Add a new package with transaction & audit event
 if ($method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
+    $data = json_decode(file_get_contents('php://input'), true) ?? [];
 
     if (empty($data['tracking']) || empty($data['destination'])) {
         http_response_code(400);
@@ -40,30 +45,55 @@ if ($method === 'POST') {
         exit();
     }
 
-    // Use parameterized prepared statement to prevent SQL injection
-    $stmt = $pdo->prepare('INSERT INTO packages (tracking_number, destination, size, weight, priority, status) VALUES (:tracking, :dest, :size, :weight, :priority, "Received")');
-    $stmt->execute([
-        ':tracking' => strtoupper(trim($data['tracking'])),
-        ':dest'     => trim($data['destination']),
-        ':size'     => $data['size'] ?? 'Medium',
-        ':weight'   => $data['weight'] ?? 1.0,
-        ':priority' => $data['priority'] ?? 'Normal'
-    ]);
+    try {
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('INSERT INTO packages (tracking_number, destination, size, weight, priority, status) VALUES (:tracking, :dest, :size, :weight, :priority, "Received")');
+        $stmt->execute([
+            ':tracking' => strtoupper(trim($data['tracking'])),
+            ':dest'     => trim($data['destination']),
+            ':size'     => $data['size'] ?? 'Medium',
+            ':weight'   => $data['weight'] ?? 1.0,
+            ':priority' => $data['priority'] ?? 'Normal'
+        ]);
 
-    http_response_code(201);
-    echo json_encode(['status' => 'success', 'message' => 'Package added successfully']);
+        $pkgId = (int)$pdo->lastInsertId();
+        $evStmt = $pdo->prepare('INSERT INTO delivery_events (package_id, kind, detail) VALUES (:pid, "Registration", :detail)');
+        $evStmt->execute([
+            ':pid'    => $pkgId,
+            ':detail' => 'Checked in at Ellis Hub → ' . trim($data['destination'])
+        ]);
+        $pdo->commit();
+
+        http_response_code(201);
+        echo json_encode(['status' => 'success', 'message' => 'Package added successfully']);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode(['error' => 'Tracking number already exists.']);
+    }
     exit();
 }
 
-// 3. PUT: Update package status
+// 3. PUT: Update package status & optional electronic sign-off
 if ($method === 'PUT') {
-    $data = json_decode(file_get_contents('php://input'), true);
+    $data = json_decode(file_get_contents('php://input'), true) ?? [];
+    $tracking = strtoupper(trim((string)($data['tracking'] ?? '')));
 
-    $stmt = $pdo->prepare('UPDATE packages SET status = :status WHERE tracking_number = :tracking');
+    if ($tracking === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Tracking number is required.']);
+        exit();
+    }
+
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare('UPDATE packages SET status = COALESCE(:status, status), signed_by = COALESCE(:signedBy, signed_by), signed_at = COALESCE(:signedAt, signed_at) WHERE tracking_number = :tracking');
     $stmt->execute([
-        ':status'   => $data['status'],
-        ':tracking' => strtoupper(trim($data['tracking']))
+        ':status'   => $data['status'] ?? null,
+        ':signedBy' => isset($data['signedBy']) ? trim((string)$data['signedBy']) : null,
+        ':signedAt' => $data['signedAt'] ?? null,
+        ':tracking' => $tracking
     ]);
+    $pdo->commit();
 
     echo json_encode(['status' => 'success', 'message' => 'Status updated']);
     exit();

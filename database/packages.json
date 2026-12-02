@@ -1,19 +1,23 @@
 [
   {
     "tracking": "PKG10234",
-    "destination": "Julia Sears Residence",
+    "destination": "Julia Sears Residence Hall",
     "size": "Medium",
     "weight": 4.5,
     "priority": "Normal",
-    "status": "Loaded"
+    "status": "Loaded",
+    "signedBy": null,
+    "signedAt": null
   },
   {
     "tracking": "PKG39281",
-    "destination": "Centennial Student Union",
+    "destination": "Centennial Student Union — Locker Array A",
     "size": "Small",
     "weight": 1.2,
     "priority": "Urgent",
-    "status": "En Route"
+    "status": "En Route",
+    "signedBy": null,
+    "signedAt": null
   },
   {
     "tracking": "PKG57321",
@@ -21,7 +25,9 @@
     "size": "Large",
     "weight": 12,
     "priority": "Normal",
-    "status": "Received"
+    "status": "Received",
+    "signedBy": null,
+    "signedAt": null
   },
   {
     "tracking": "PKG84920",
@@ -29,7 +35,9 @@
     "size": "Medium",
     "weight": 3.8,
     "priority": "Normal",
-    "status": "Delivered"
+    "status": "Delivered",
+    "signedBy": "Dr. S. Alkhushayni",
+    "signedAt": "09:40 AM"
   },
   {
     "tracking": "PKG12345",
@@ -37,6 +45,8 @@
     "size": "Small",
     "weight": 2,
     "priority": "Normal",
-    "status": "Received"
+    "status": "Received",
+    "signedBy": null,
+    "signedAt": null
   }
 ]

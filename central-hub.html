@@ -70,11 +70,23 @@
       <div class="form-grid">
         <div class="form-group">
           <label for="new-tracking">Tracking Number</label>
-          <input id="new-tracking" name="tracking" required pattern="[A-Za-z0-9_\-]{5,25}" placeholder="e.g. PKG12345">
+          <div style="display:flex;gap:8px;">
+            <input id="new-tracking" name="tracking" required pattern="[A-Za-z0-9_\-]{5,25}" placeholder="e.g. PKG12345" style="flex:1;">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-gen-id" style="white-space:nowrap;" title="Generate random unique tracking barcode">⚡ Auto ID</button>
+          </div>
         </div>
         <div class="form-group">
-          <label for="new-destination">Campus Destination</label>
-          <input id="new-destination" name="destination" required maxlength="120" placeholder="e.g. Memorial Library">
+          <label for="new-destination">Campus Destination / Locker Array</label>
+          <input id="new-destination" name="destination" list="campus-destinations" required maxlength="120" placeholder="Select or type building / locker…">
+          <datalist id="campus-destinations">
+            <option value="Centennial Student Union — Locker Array A"></option>
+            <option value="Julia Sears Residence Hall"></option>
+            <option value="Preska Residence Hall — Locker Array B"></option>
+            <option value="Memorial Library"></option>
+            <option value="Trafton Science Center"></option>
+            <option value="Armstrong Hall"></option>
+            <option value="Wissink Hall — CIS Dept Office"></option>
+          </datalist>
         </div>
         <div class="form-group">
           <label for="new-size">Package Size</label>
@@ -89,11 +101,15 @@
           <input id="new-weight" name="weight" type="number" min="0.1" max="100" step="0.1" required placeholder="e.g. 3.5">
         </div>
         <div class="form-group">
-          <label for="new-priority">Priority Level</label>
-          <select id="new-priority" name="priority">
-            <option>Normal</option>
-            <option>Urgent</option>
-          </select>
+          <label>Priority Level</label>
+          <div class="radio-group" role="radiogroup" aria-label="Priority Level">
+            <label class="radio-pill">
+              <input type="radio" name="priority" value="Normal" checked> Normal
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="priority" value="Urgent"> Urgent
+            </label>
+          </div>
         </div>
         <div class="form-group" style="justify-content:flex-end;">
           <label>&nbsp;</label>

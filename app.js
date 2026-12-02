@@ -1,17 +1,19 @@
 // ========================================================
 // CIS 483 / 583: Web Applications & User Interface Design
 // Project: MNSU CampusEco - Smart Logistics System
-// Authors: Pratik Niroula & Zachary Gifford
+// Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
 
 // Task 2.1: Model constructors for core system entities
-function Package(tracking, destination, size, weight, priority, status) {
+function Package(tracking, destination, size, weight, priority, status, signedBy, signedAt) {
   this.tracking = tracking;
   this.destination = destination;
   this.size = size || "Medium";
   this.weight = Number(weight) || 1.0;
   this.priority = priority || "Normal";
   this.status = status || "Received";
+  this.signedBy = signedBy || null;
+  this.signedAt = signedAt || null;
 }
 
 function Vehicle(id, name, battery, status) {
@@ -32,66 +34,46 @@ const CampusEco = (() => {
   const statuses = ["Received", "Loaded", "En Route", "Delivered"];
   const $ = window.jQuery;
 
-  // Starter sample packages so tables are not blank on first run
+  // Starter sample packages for standalone offline preview
   const defaultPackages = [
-    new Package("PKG10234", "Julia Sears Residence", "Medium", 4.5, "Normal", "Loaded"),
-    new Package("PKG39281", "Centennial Student Union", "Small", 1.2, "Urgent", "En Route"),
+    new Package("PKG10234", "Julia Sears Residence Hall", "Medium", 4.5, "Normal", "Loaded"),
+    new Package("PKG39281", "Centennial Student Union — Locker Array A", "Small", 1.2, "Urgent", "En Route"),
     new Package("PKG57321", "Memorial Library", "Large", 12.0, "Normal", "Received"),
-    new Package("PKG84920", "Armstrong Hall", "Medium", 3.8, "Normal", "Delivered"),
+    new Package("PKG84920", "Armstrong Hall", "Medium", 3.8, "Normal", "Delivered", "Dr. S. Alkhushayni", "09:40 AM"),
     new Package("PKG12345", "Preska Residence Hall", "Small", 2.0, "Normal", "Received")
   ];
 
   const defaultVehicle = new Vehicle("cart04", "EcoCart 04", 82, "On Delivery");
+  const activeCourier = new EcoCourier("courier01", "Maverick Courier", "cart04");
 
-  // State object: tracks live packages, vehicles, and audit events
   const state = {
     packages: defaultPackages,
     vehicles: [defaultVehicle],
+    courier: activeCourier,
     events: [
-      { at: new Date().toISOString(), kind: "Status", tracking: "PKG10234", detail: "Loaded into EcoCart 04" },
-      { at: new Date().toISOString(), kind: "Registration", tracking: "PKG57321", detail: "Checked in at Central Hub" }
+      { at: new Date().toISOString(), kind: "Status", tracking: "PKG10234", detail: "Loaded onto EcoCart 04" },
+      { at: new Date().toISOString(), kind: "Registration", tracking: "PKG12345", detail: "Checked in at Central Hub" }
     ],
-    selectedTracking: "PKG10234"
+    selectedTracking: "PKG10234",
+    serverOnline: false
   };
 
-  // Helper to escape HTML characters and prevent XSS
+  // Escape HTML characters to prevent XSS
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
 
-  // Display status or error notifications in the UI
+  // Display animated jQuery status notifications & floating toasts
   const message = (area, text, error = false) => {
     const el = $("#" + area + "-message");
-    if (el.length) { el.text(text).toggleClass("error", error).show(); setTimeout(() => el.fadeOut(600), 3500); }
+    if (el.length) {
+      el.stop(true, true).hide().text(text).toggleClass("error", error).slideDown(200);
+      setTimeout(() => el.fadeOut(500), 4000);
+    }
     if (window.showToast) showToast(text, error ? "error" : "success");
   };
 
-  // Helper for JSON request payloads
   const json = (method, body) => ({ method, body: JSON.stringify(body) });
-
-  // Asynchronous request handler: queries the API with fallback to local state
-  async function request(url, options = {}) {
-    // If running in browser over HTTP, attempt live API request
-    if (window.location.protocol.startsWith("http")) {
-      try {
-        const response = await fetch(url, {
-          ...options,
-          headers: { "Content-Type": "application/json", ...options.headers }
-        });
-        if (response.ok) {
-          return await response.json();
-        }
-      } catch (err) {
-        console.warn("API request failed, utilizing local state:", err.message);
-      }
-    }
-
-    // Local fallback: simulate API response using local memory
-    if (url.includes("/api/state") || url.includes("/api/packages")) {
-      return { packages: state.packages, vehicles: state.vehicles, events: state.events };
-    }
-    return { status: "success" };
-  }
 
   function syncStorage() {
     try {
@@ -106,94 +88,139 @@ const CampusEco = (() => {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length) {
-          parsed.forEach(p => {
-            const existing = state.packages.find(x => x.tracking === p.tracking);
-            if (existing) {
-              existing.status = p.status;
-            } else {
-              state.packages.unshift(p);
-            }
-          });
+          state.packages = parsed;
+        }
+      }
+      const savedEvents = localStorage.getItem("campuseco_events");
+      if (savedEvents) {
+        const parsedEv = JSON.parse(savedEvents);
+        if (Array.isArray(parsedEv) && parsedEv.length) {
+          state.events = parsedEv;
         }
       }
     } catch (e) {}
   }
 
-  // Refresh data and update views
+  // Asynchronous request handler: server is authoritative over HTTP; falls back to localStorage offline
+  async function request(url, options = {}) {
+    if (window.location.protocol.startsWith("http")) {
+      let response;
+      try {
+        response = await fetch(url, {
+          ...options,
+          headers: { "Content-Type": "application/json", ...options.headers }
+        });
+      } catch (netErr) {
+        state.serverOnline = false;
+        console.warn("Server unreachable, using localStorage fallback:", netErr.message);
+        loadStorage();
+        return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
+      }
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || `Server error (${response.status})`);
+      }
+      state.serverOnline = true;
+      return payload;
+    }
+
+    // Direct file:// preview fallback
+    state.serverOnline = false;
+    loadStorage();
+    return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
+  }
+
+  // Refresh data from server (single source of truth when online) and re-render active views
   async function refresh() {
     try {
       const data = await request("/api/state");
-      if (data && data.packages && data.packages.length) {
+      if (data && Array.isArray(data.packages)) {
         state.packages = data.packages;
-        if (data.vehicles) state.vehicles = data.vehicles;
-        if (data.events) state.events = data.events;
+        if (Array.isArray(data.vehicles) && data.vehicles.length) state.vehicles = data.vehicles;
+        if (Array.isArray(data.events) && data.events.length) state.events = data.events;
+        syncStorage();
       }
     } catch (e) {
-      console.log("Using cached state:", e.message);
+      loadStorage();
     }
-    loadStorage();
-    syncStorage();
     renderHub();
     renderCrew();
     updateLiveTrackingIfActive();
+    renderEcoImpact();
   }
 
-  function updateLiveTrackingIfActive() {
-    if (state.selectedTracking && $("#track-id-display").length) {
-      const p = state.packages.find(x => x.tracking === state.selectedTracking);
-      if (p) {
-        $("#track-dest-display").text(p.destination);
-        if (window.updateTrackingSteps) updateTrackingSteps(p.status);
-      }
-    }
-  }
-
-  // Safe wrapper for async actions with user feedback
-  async function safe(area, fn) {
+  // Poll /api/telemetry on the Eco-Transit Driver Portal & animate jQuery cart marker (Tasks 2.2 & 3.2)
+  async function pollTelemetry() {
+    if (!$("#cart-marker").length || !window.location.protocol.startsWith("http")) return;
     try {
-      await fn();
-    } catch (e) {
+      const t = await request("/api/telemetry");
+      if (!t || !t.gps) return;
+
+      const latNum = Number(t.gps.lat);
+      const lngNum = Number(t.gps.lng);
+      $("#telemetry-lat").text(`${Math.abs(latNum).toFixed(6)}°${latNum >= 0 ? "N" : "S"}`);
+      $("#telemetry-lng").text(`${Math.abs(lngNum).toFixed(6)}°${lngNum <= 0 ? "W" : "E"}`);
+      if (t.speedMph !== undefined) $("#top-speed").text(Number(t.speedMph).toFixed(1));
+      if (t.rangeMiles !== undefined) $("#telemetry-range").text(t.rangeMiles);
+      if (t.destination) $("#telemetry-dest").text(t.destination);
+      if (t.timestamp) $("#telemetry-updated").text(`Live stream • ${t.timestamp}`);
+      if (t.vehicle) $("#cart-marker").text(`🛺 ${t.vehicle}`);
+
+      // Animate transit cart map marker smoothly with jQuery
+      const pct = Math.max(6, Math.min(94, Number(t.progressPct) || 30));
+      $("#cart-marker").stop(true).animate({ left: pct + "%" }, 650);
+    } catch (e) {}
+  }
+
+  function safe(area, fn) {
+    Promise.resolve().then(fn).catch(e => {
       message(area, e.message, true);
-    }
+    });
+  }
+
+  function badgeStatus(s) {
+    const map = {
+      "Received": "badge-received",
+      "Loaded": "badge-loaded",
+      "En Route": "badge-enroute",
+      "Delivered": "badge-delivered"
+    };
+    return `<span class="badge ${map[s] || "badge-normal"}">${escapeHtml(s)}</span>`;
+  }
+
+  function badgePriority(p) {
+    return `<span class="badge ${p === "Urgent" ? "badge-urgent" : "badge-normal"}">${escapeHtml(p)}</span>`;
   }
 
   // ------------------------------------------------------
   // 1. Central Hub View
   // ------------------------------------------------------
-
-  function badgeStatus(s) {
-    const map = { 'Received':'badge-received','Loaded':'badge-loaded','En Route':'badge-enroute','Delivered':'badge-delivered' };
-    return '<span class="badge ' + (map[s]||'badge-normal') + '">' + s + '</span>';
-  }
-  function badgePriority(p) {
-    return '<span class="badge ' + (p==='Urgent'?'badge-urgent':'badge-normal') + '">' + p + '</span>';
-  }
-
   function renderHub() {
     if (!$("#hub-rows").length) return;
 
-    // 1. Update the 3 summary metric cards
     $("#total-packages").text(state.packages.length);
     $("#transit-packages").text(state.packages.filter(p => p.status === "Loaded" || p.status === "En Route").length);
     $("#delivered-packages").text(state.packages.filter(p => p.status === "Delivered").length);
     $("#pending-packages").text(state.packages.filter(p => p.status === "Received").length);
 
-    // 2. Filter rows using the search box
     const term = ($("#package-search").val() || "").toLowerCase();
     const filtered = state.packages.filter(p =>
-      (p.tracking + " " + p.destination).toLowerCase().includes(term)
+      (p.tracking + " " + p.destination + " " + (p.priority || "")).toLowerCase().includes(term)
     );
 
-    // 3. Render the table rows
     if (filtered.length === 0) {
       $("#hub-rows").html('<tr><td colspan="7" class="empty-state">No packages match your search</td></tr>');
     } else {
       $("#hub-rows").html(filtered.map(p => `
         <tr>
           <td><strong>${escapeHtml(p.tracking)}</strong></td>
-          <td>${escapeHtml(p.destination)}</td>
-          <td>${escapeHtml(p.size||"Medium")}</td>
-          <td>${p.weight||"—"} lbs</td>
+          <td>
+            ${escapeHtml(p.destination)}
+            ${p.signedBy ? `<div style="font-size:0.74rem;color:#15803d;font-weight:600;">✍️ Signed: ${escapeHtml(p.signedBy)}</div>` : ""}
+          </td>
+          <td>${escapeHtml(p.size || "Medium")}</td>
+          <td>${escapeHtml(p.weight || "1.0")} lbs</td>
           <td>${badgePriority(p.priority)}</td>
           <td>${badgeStatus(p.status)}</td>
           <td>
@@ -205,18 +232,22 @@ const CampusEco = (() => {
       `).join(""));
     }
 
-    // 4. Update the recent events list
     if ($("#event-list").length) {
-      const icons = { Status:"🔄", Registration:"📥", Delivery:"✅" };
-      $("#event-list").html(state.events.slice(0, 8).map(e => `
-        <li>
-          <div class="event-dot ${e.kind==="Registration"?"gold":e.kind==="Delivery"?"green":""}"></div>
-          <div>
-            <div>${icons[e.kind]||"📡"} <strong>${escapeHtml(e.tracking||"Vehicle")}</strong> — ${escapeHtml(e.detail)}</div>
-            <div class="event-time">${new Date(e.at).toLocaleTimeString()}</div>
-          </div>
-        </li>
-      `).join("") || '<li><div class="event-dot"></div><div>No events yet</div></li>');
+      const icons = { Status: "🔄", Registration: "📥", Delivery: "✅" };
+      $("#event-list").html(state.events.slice(0, 8).map(e => {
+        const timeStr = e.at ? new Date(e.at).toLocaleTimeString() : (e.time || "");
+        const trackStr = e.tracking || e.packageId || "Vehicle";
+        const detailStr = e.detail || e.text || "";
+        return `
+          <li>
+            <div class="event-dot ${e.kind === "Registration" ? "gold" : e.kind === "Delivery" ? "green" : ""}"></div>
+            <div>
+              <div>${icons[e.kind] || "📡"} <strong>${escapeHtml(trackStr)}</strong> — ${escapeHtml(detailStr)}</div>
+              <div class="event-time">${escapeHtml(timeStr)}</div>
+            </div>
+          </li>
+        `;
+      }).join("") || '<li><div class="event-dot"></div><div>No events yet</div></li>');
     }
   }
 
@@ -227,21 +258,30 @@ const CampusEco = (() => {
     const tableBody = $("#route-rows, #driver-route-rows");
     if (!tableBody.length) return;
 
-    const cart = state.vehicles.find(v => v.id === "cart04") || state.vehicles[0] || defaultVehicle;
-
-    // 1. Update vehicle cards
-    $("#battery-display, #driver-battery-display").text((cart.battery ?? 82) + "%");
+    const cart = state.vehicles[0] || defaultVehicle;
     const bPct = cart.battery ?? 82;
-    $("#battery-bar").css("width", bPct + "%").removeClass("warn crit").addClass(bPct < 20 ? "crit" : bPct < 40 ? "warn" : "");
-    $("#battery-status-text").text(bPct < 20 ? "⚠️ Low — return to hub!" : bPct < 40 ? "Moderate — plan recharge" : "Vehicle ready for delivery");
+
+    $("#battery-display, #driver-battery-display").text(bPct + "%");
+    $("#battery-bar")
+      .css("width", bPct + "%")
+      .removeClass("warn crit")
+      .addClass(bPct < 20 ? "crit" : bPct < 40 ? "warn" : "");
+    $("#battery-status-text").text(
+      bPct < 20 ? "⚠️ Low (<20%) — swap at Ellis Hub!" :
+      bPct < 40 ? "Moderate — plan recharge soon" :
+      `${cart.status || "On Delivery"} • Ready for route`
+    );
     $("#assigned-vehicle, #driver-vehicle-name").text(cart.name || "EcoCart 04");
 
-    const activeList = state.packages.filter(p => p.status !== "Delivered");
-    $("#delivery-count, #driver-deliveries-count").text(activeList.length);
+    const urgentOnly = $("#urgent-only-filter").is(":checked");
+    const activeList = state.packages.filter(p =>
+      p.status !== "Delivered" && (!urgentOnly || p.priority === "Urgent")
+    );
+    $("#delivery-count, #driver-deliveries-count").text(state.packages.filter(p => p.status !== "Delivered").length);
+    $("#crew-co2").text((state.packages.length * 0.48).toFixed(1));
 
-    // 2. Render route table rows
     if (activeList.length === 0) {
-      tableBody.html('<tr><td colspan="4" style="text-align:center;">All deliveries completed for today</td></tr>');
+      tableBody.html('<tr><td colspan="5" class="empty-state">All matching deliveries completed for today</td></tr>');
     } else {
       tableBody.html(activeList.map(p => `
         <tr>
@@ -256,22 +296,59 @@ const CampusEco = (() => {
   }
 
   // ------------------------------------------------------
-  // 3. Package Tracking View
+  // 3. Package Tracking & Recipient Sign-Off View
   // ------------------------------------------------------
   function showTracking(p) {
     state.selectedTracking = p.tracking;
+    $("#not-found-banner").hide();
     $("#track-id-display").text(p.tracking);
     $("#track-dest-display").text(p.destination);
     if (window.updateTrackingSteps) updateTrackingSteps(p.status);
-    if ($("#delivery-location").length && p.location) $("#delivery-location").val(p.location);
+
+    if (p.signedBy) {
+      $("#signed-banner")
+        .html(`✅ Electronically signed by <strong>${escapeHtml(p.signedBy)}</strong> at ${escapeHtml(p.signedAt || "just now")}`)
+        .slideDown(200);
+    } else {
+      $("#signed-banner").hide();
+    }
+  }
+
+  function updateLiveTrackingIfActive() {
+    if (state.selectedTracking && $("#track-id-display").length) {
+      const p = state.packages.find(x => x.tracking.toUpperCase() === state.selectedTracking.toUpperCase());
+      if (p) showTracking(p);
+    }
+  }
+
+  function renderEcoImpact() {
+    if (!$("#eco-deliveries").length) return;
+    const count = state.packages.length;
+    $("#eco-deliveries").text(count);
+    $("#eco-co2").text((count * 0.48).toFixed(1));
+    $("#eco-miles").text((count * 0.65).toFixed(1));
+  }
+
+  function generateUniqueTracking() {
+    return "PKG-" + Math.floor(100000 + Math.random() * 900000);
   }
 
   // ------------------------------------------------------
   // Event Listeners (DOM Ready)
   // ------------------------------------------------------
   function init() {
-    // Initial render
     refresh();
+    pollTelemetry();
+
+    // 0. Central Hub: Auto-Generate Unique ID Button
+    $("#btn-gen-id").on("click", () => {
+      let uniqueId = generateUniqueTracking();
+      while (state.packages.some(p => p.tracking === uniqueId)) {
+        uniqueId = generateUniqueTracking();
+      }
+      $("#new-tracking").val(uniqueId);
+      if (window.showToast) showToast(`Generated unique ID: ${uniqueId}`, "success");
+    });
 
     // 1. Central Hub: Register Form Submit
     $("#register-form").on("submit", e => {
@@ -279,34 +356,37 @@ const CampusEco = (() => {
       safe("hub", async () => {
         const tracking = $("#new-tracking").val().trim().toUpperCase();
         const destination = $("#new-destination").val().trim();
-        const size = $("#new-size").val();
+        const size = $("#new-size").val() || "Medium";
         const weight = Number($("#new-weight").val()) || 1.0;
-        const priority = $("#new-priority").val();
+        const priority = $('input[name="priority"]:checked').val() || $("#new-priority").val() || "Normal";
 
-        if (state.packages.some(p => p.tracking === tracking)) {
-          throw new Error("Tracking number already exists");
+        if (state.packages.some(p => p.tracking.toUpperCase() === tracking)) {
+          throw new Error(`Tracking number "${tracking}" already exists`);
         }
 
         const newPkg = new Package(tracking, destination, size, weight, priority, "Received");
-        state.packages.unshift(newPkg);
 
-        state.events.unshift({
-          at: new Date().toISOString(),
-          kind: "Registration",
-          tracking: tracking,
-          detail: `Destination: ${destination}`
-        });
-
-        syncStorage();
-        await request("/api/packages", json("POST", newPkg));
+        const res = await request("/api/packages", json("POST", newPkg));
+        if (res && res.offline) {
+          state.packages.unshift(newPkg);
+          state.events.unshift({
+            at: new Date().toISOString(),
+            kind: "Registration",
+            tracking,
+            detail: `Destination: ${destination} (${priority})`
+          });
+          syncStorage();
+          renderHub();
+        } else {
+          await refresh();
+        }
 
         $("#register-form")[0].reset();
-        renderHub();
         message("hub", `Registered ${newPkg.tracking} successfully`);
       });
     });
 
-    // 2. Central Hub: Package Search Filter
+    // 2. Central Hub: Live Keystroke Search Filter
     $("#package-search").on("input keyup", renderHub);
 
     // 3. Central Hub: Dropdown Status Change
@@ -314,34 +394,40 @@ const CampusEco = (() => {
       const tracking = this.dataset.tracking;
       const status = this.value;
       safe("hub", async () => {
-        const item = state.packages.find(p => p.tracking === tracking);
-        if (item) {
-          item.status = status;
-          state.events.unshift({
-            at: new Date().toISOString(),
-            kind: "Status",
-            tracking: tracking,
-            detail: `Updated to ${status}`
-          });
+        const res = await request("/api/packages", json("PUT", { tracking, status }));
+        if (res && res.offline) {
+          const item = state.packages.find(p => p.tracking === tracking);
+          if (item) item.status = status;
           syncStorage();
-          await request("/api/packages", json("PUT", { tracking: item.tracking, status: item.status }));
           renderHub();
-          message("hub", `${tracking} updated to ${status}`);
+        } else {
+          await refresh();
         }
+        message("hub", `${tracking} updated to ${status}`);
       });
     });
 
-    // 4. Eco-Transit: Claim Next Delivery
+    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel (Task 2.2)
+    $("#toggle-route-options").on("click", () => {
+      $("#route-options-panel").stop(true, true).slideToggle(250);
+    });
+    $("#urgent-only-filter").on("change", renderCrew);
+
+    // 4b. Eco-Transit: Claim Next Delivery
     $("#claim-delivery, #claim-delivery-btn").on("click", () => {
       safe("crew", async () => {
         const nextPkg = state.packages.find(p => p.status === "Received");
         if (!nextPkg) {
-          throw new Error("No pending packages available to claim");
+          throw new Error("No pending 'Received' packages available to claim");
         }
-        nextPkg.status = "Loaded";
-        syncStorage();
-        await request("/api/packages", json("PUT", { tracking: nextPkg.tracking, status: "Loaded" }));
-        renderCrew();
+        const res = await request("/api/packages", json("PUT", { tracking: nextPkg.tracking, status: "Loaded" }));
+        if (res && res.offline) {
+          nextPkg.status = "Loaded";
+          syncStorage();
+          renderCrew();
+        } else {
+          await refresh();
+        }
         message("crew", `Claimed ${nextPkg.tracking} into EcoCart`);
       });
     });
@@ -354,82 +440,129 @@ const CampusEco = (() => {
         if (!p) return;
         const nextIndex = statuses.indexOf(p.status) + 1;
         if (nextIndex < statuses.length) {
-          p.status = statuses[nextIndex];
-          syncStorage();
-          await request("/api/packages", json("PUT", { tracking: p.tracking, status: p.status }));
-          renderCrew();
-          message("crew", `${id} is now ${p.status}`);
+          const nextStatus = statuses[nextIndex];
+          const res = await request("/api/packages", json("PUT", { tracking: p.tracking, status: nextStatus }));
+          if (res && res.offline) {
+            p.status = nextStatus;
+            syncStorage();
+            renderCrew();
+          } else {
+            await refresh();
+          }
+          message("crew", `${id} is now ${nextStatus}`);
         }
       });
     });
 
-    // 6. Eco-Transit: Battery Report Form
+    // 6. Eco-Transit: Vehicle Battery Report Form
     $("#battery-form").on("submit", e => {
       e.preventDefault();
       safe("crew", async () => {
         const batteryVal = Number($("#battery").val());
         const statusVal = $("#vehicle-status").val();
         const cartSelect = $("#vehicle").val();
+        const cartName = cartSelect === "cart07" ? "EcoCart 07" : cartSelect === "cart11" ? "EcoCart 11" : "EcoCart 04";
 
-        const cart = state.vehicles.find(v => v.id === "cart04") || defaultVehicle;
-        cart.battery = batteryVal;
-        if (statusVal) cart.status = statusVal;
-        if (cartSelect === "cart07") cart.name = "EcoCart 07";
-        else if (cartSelect === "cart11") cart.name = "EcoCart 11";
-        else cart.name = "EcoCart 04";
+        const res = await request("/api/vehicles", json("PUT", {
+          cart_code: cartSelect || "cart04",
+          name: cartName,
+          battery: batteryVal,
+          status: statusVal
+        }));
 
-        renderCrew();
-        message("crew", `Battery report saved: ${batteryVal}%`);
+        if (res && res.offline) {
+          const cart = state.vehicles[0] || defaultVehicle;
+          cart.battery = batteryVal;
+          cart.status = statusVal;
+          cart.name = cartName;
+          renderCrew();
+        } else {
+          await refresh();
+        }
+        message("crew", `Battery report saved: ${cartName} at ${batteryVal}%`);
       });
     });
 
-    // 7. Recipient: Track Package
+    // 7. Recipient: Track Package Lookup
     $("#tracking-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {
         const id = $("#tracking-number").val().trim().toUpperCase();
-        loadStorage();
-        try {
-          const fresh = await request("/api/state");
-          if (fresh && fresh.packages) {
-            fresh.packages.forEach(fp => {
-              const ex = state.packages.find(x => x.tracking === fp.tracking);
-              if (ex) ex.status = fp.status;
-              else state.packages.push(fp);
-            });
-          }
-        } catch(e) {}
-        const p = state.packages.find(x => x.tracking === id);
+        await refresh();
+        const p = state.packages.find(x => x.tracking.toUpperCase() === id);
         if (!p) {
+          $("#not-found-banner")
+            .text(`❌ Tracking number "${id}" was not found. Please check the barcode and try again.`)
+            .slideDown(200);
           throw new Error(`Tracking number "${id}" not found`);
         }
         showTracking(p);
-        message("recipient", "Tracking details loaded");
+        message("recipient", `Loaded live status for ${p.tracking}`);
       });
     });
 
-    // 8. Recipient: Delivery Preferences
+    // 8. Recipient: Electronic Delivery Sign-Off
+    $("#signoff-form").on("submit", e => {
+      e.preventDefault();
+      safe("recipient", async () => {
+        const sigName = $("#signature-name").val().trim();
+        if (!sigName) throw new Error("Please enter your full name to sign");
+        const targetId = state.selectedTracking || $("#track-id-display").text().trim();
+        const signedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+        const res = await request("/api/packages", json("PUT", {
+          tracking: targetId,
+          status: "Delivered",
+          signedBy: sigName,
+          signedAt
+        }));
+
+        if (res && res.offline) {
+          const p = state.packages.find(x => x.tracking === targetId);
+          if (p) {
+            p.status = "Delivered";
+            p.signedBy = sigName;
+            p.signedAt = signedAt;
+            syncStorage();
+            showTracking(p);
+          }
+        } else {
+          await refresh();
+        }
+
+        $("#signoff-form")[0].reset();
+        message("recipient", `Delivery electronically signed by ${sigName}`);
+      });
+    });
+
+    // 9. Recipient: Delivery Preferences (Dropdown + Email + Radio + Checkboxes)
     $("#preferences-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {
         const loc = $("#delivery-location option:selected").text().trim();
-        message("recipient", `Preferences saved: Priority drop-off at ${loc}`);
+        const email = $("#recipient-email").val().trim();
+        const handoffMode = $('input[name="handoff-mode"]:checked').val() || "Contactless Smart Locker";
+        const targetId = state.selectedTracking || $("#track-id-display").text().trim();
+
+        await request("/api/packages", json("PUT", {
+          tracking: targetId,
+          preferredLocation: loc,
+          handoffMode,
+          recipientEmail: email
+        })).catch(() => {});
+
+        $("#pref-message")
+          .text(`Saved for ${targetId}: ${handoffMode} at ${loc} (${email})`)
+          .slideDown(200);
+        message("recipient", `Preferences saved: ${handoffMode} at ${loc}`);
       });
     });
 
-    // Auto-sync heartbeat every 2.5 seconds across all browser windows and devices
+    // Periodic 2.5-second shared state synchronization & telemetry animation
     setInterval(refresh, 2500);
+    setInterval(pollTelemetry, 3000);
   }
 
-  // Register AngularJS module if loaded
-  if (window.angular) {
-    angular.module("campusEcoLive", []).controller("LiveController", ["$scope", function ($scope) {
-      $scope.note = "All priority packages sorted for the afternoon route.";
-      $scope.view = "active";
-    }]);
-  }
-
-  // Launch when jQuery is ready
   if ($) {
     $(init);
   }

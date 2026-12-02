@@ -53,27 +53,27 @@ The application serves three distinct user categories through dedicated, respons
 ## 3. Architecture & Phase Implementations
  
 ### Phase 1: Frontend Foundations & Static UI Layout
-* **HTML5 Semantic Markup:** Structured templates using `<header>`, `<nav>`, `<main>`, `<section>`, `<table>`, and `<footer>`.
-* **CSS Grid & Flexbox:** Robust responsive layout system in `style.css` using an MNSU campus green palette (`--primary: #1f7a5c`).
-* **HTML5 Form Validation:** Enforced required inputs, numeric bounds (0.1–100 lbs weight, 0–100% battery), and regex patterns.
+* **HTML5 Semantic Markup:** Structured templates using `<header>`, `<nav>`, `<main>`, `<section>`, `<table>`, and `<footer>` with text inputs, number inputs, dropdowns, datalists, radio buttons, checkboxes, and email validation.
+* **CSS Grid & Flexbox:** Responsive layout system in `style.css` using the MNSU Purple & Gold palette (`--primary: #512888`, `--gold: #EAAA00`).
+* **HTML5 Form Validation:** Enforced required inputs, numeric bounds (0.1–100 lbs weight, 0–100% battery), email formatting (`type="email"`), and regex tracking patterns (`[A-Za-z0-9_\-]{5,25}`).
 * **Mobile-First Responsive Design:** Advanced `@media` queries adapting desktop grid dashboards into readable linear stacks on mobile viewports.
  
 ### Phase 2: Client-Side Interactivity, Event Architectures & Storage
 * **System Models (Task 2.1):** Custom JavaScript constructor functions:
-  * `Package(tracking, destination, size, weight, priority, status)`
+  * `Package(tracking, destination, size, weight, priority, status, signedBy, signedAt)`
   * `Vehicle(id, name, battery, status)`
   * `EcoCourier(id, name, vehicleId)`
 * **Non-Reloading Event Handlers:** Forms intercepted via `event.preventDefault()` to update UI state without page flashes.
-* **jQuery DOM Manipulation (Task 2.2):** jQuery 3.7.1 integration for animated alerts (`slideDown()`), smooth row updates, and live search filtering.
-* **Local Storage Persistence:** Browser `localStorage` engine simulating a client database so records persist seamlessly between portal navigations.
+* **jQuery DOM Manipulation (Task 2.2):** jQuery 3.7.1 integration for animated alerts (`slideDown()`), slide-out route option panels (`slideToggle()`), animated EcoCart corridor map markers (`animate()`), and live keystroke search filtering.
+* **Local Storage Persistence:** Browser `localStorage` fallback supporting standalone offline preview while deferring to `/api/state` when connected to the live server.
  
 ### Phase 3: Server Backends, Live Endpoints, Databases & Frameworks
-* **Node.js Server Runtime (`server.js`):** Lightweight, zero-dependency Node.js HTTP server hosting static files and REST API endpoints (`/api/packages`, `/api/vehicles`, `/api/telemetry`).
-* **Real-Time Telemetry Feed (Task 3.2):** `/api/telemetry` endpoint streaming simulated real-time GPS coordinates, speed, and battery drain for active EcoCarts.
-* **Relational Database Engine (`database/schema.sql`):** Normalized MySQL/MariaDB database schema with tables for `packages`, `vehicles`, `transit_events`, and `users`.
-* **Secure PHP Data Access Layer (`api/`):** REST API endpoints (`api/db.php`, `api/packages.php`, `api/vehicles.php`) utilizing PDO parameterized prepared statements to prevent SQL injection and cross-site scripting (XSS).
+* **Node.js Server Runtime (`server.js`):** Lightweight, zero-dependency Node.js HTTP server hosting static files and REST API endpoints (`/api/state`, `/api/packages`, `/api/vehicles`, `/api/telemetry`) with persistent JSON storage (`database/packages.json`).
+* **Real-Time Telemetry Feed (Task 3.2):** `/api/telemetry` endpoint streaming simulated real-time GPS coordinates, corridor waypoints, speed, and battery range for active EcoCarts.
+* **Relational Database Engine (`database/schema.sql`):** Normalized MySQL/MariaDB database schema with tables for `users`, `vehicles`, `packages`, and `delivery_events`.
+* **Secure PHP Data Access Layer (`api/`):** REST API endpoints (`api/db.php`, `api/packages.php`, `api/vehicles.php`, `api/auth.php`) utilizing PDO parameterized prepared statements, transactions, and `PASSWORD_BCRYPT` password hashing.
 * **AngularJS Client Data Binding (`live-dispatch.js`):** Two-way data binding (`ng-app="campusEcoLive"`, `ng-model`, `ng-bind`) for the Central Hub live dispatch notes panel.
-* **Dual-Mode Asynchronous AJAX Engine (`app.js`):** Communicates with REST APIs asynchronously over HTTP, while automatically falling back to local memory if previewed offline or via `file://`.
+* **Dual-Mode Asynchronous AJAX Engine (`app.js`):** Polls `/api/state` every 2.5 seconds for live cross-portal synchronization, automatically falling back to `localStorage` if previewed offline via `file://`.
  
 ---
  
@@ -91,10 +91,12 @@ FinalProject/
 ├── server.js               # Node.js server runtime, REST API & telemetry feed
 ├── package.json            # Node.js project manifest & scripts
 ├── database/
-│   └── schema.sql          # MySQL/MariaDB relational database schema
+│   ├── packages.json       # Persistent JSON storage for Node.js live server
+│   └── schema.sql          # MySQL/MariaDB normalized relational database schema
 └── api/
     ├── db.php              # Secure PHP PDO database connection
-    ├── packages.php        # PHP REST endpoint for package CRUD & status
+    ├── auth.php            # PHP user authentication & PASSWORD_BCRYPT hashing
+    ├── packages.php        # PHP REST endpoint for package CRUD & e-signatures
     └── vehicles.php        # PHP REST endpoint for vehicle battery & state
 ```
  
@@ -148,7 +150,7 @@ open FinalProject/index.html
  
 * **`vehicles` Table:** Stores EcoCart cart code, name, battery level (0–100), and operating status.
 * **`packages` Table:** Stores package tracking numbers, destination buildings, weight, size category, urgency priority, and current transit status.
-* **`transit_events` Table:** Chronological audit log of all package milestone transitions and driver actions with foreign keys to packages.
+* **`delivery_events` Table:** Chronological audit log of all package milestone transitions and driver actions with foreign keys to packages.
 * **`users` Table:** Stores authorized operator and courier credentials with bcrypt-compatible password hashes.
  
 To import the database in MySQL:

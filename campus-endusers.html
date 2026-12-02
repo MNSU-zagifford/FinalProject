@@ -54,6 +54,7 @@
         <button type="button" class="btn btn-ghost" onclick="document.getElementById('tracking-number').value='PKG39281'">Try PKG39281</button>
       </div>
       <p id="recipient-message" class="notice" role="status" aria-live="polite"></p>
+      <div id="not-found-banner" class="not-found-banner" role="alert"></div>
     </form>
   </div>
 
@@ -67,11 +68,11 @@
       </div>
       <div>
         <span class="ti-label">Destination</span>
-        <span class="ti-val" id="track-dest-display">Julia Sears Residence Community</span>
+        <span class="ti-val" id="track-dest-display">Julia Sears Residence Hall</span>
       </div>
       <div>
         <span class="ti-label">Current Status</span>
-        <span class="ti-val" id="track-status-display">—</span>
+        <span class="ti-val" id="track-status-display">Loaded</span>
       </div>
     </div>
     <div class="tracking-steps" id="tracking-steps">
@@ -96,6 +97,21 @@
         <p>Final Destination</p>
       </div>
     </div>
+
+    <!-- ELECTRONIC DELIVERY SIGN-OFF (Persona 3 Requirement) -->
+    <div class="signoff-box" id="signoff-box">
+      <h3 style="font-size:0.95rem;color:var(--primary-dark);margin-bottom:6px;">✍️ Electronic Delivery Sign-Off</h3>
+      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
+        Confirm receipt of this campus parcel by entering your full name or MNSU StarID below.
+      </p>
+      <div id="signed-banner" class="signed-banner"></div>
+      <form id="signoff-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <input id="signature-name" name="signature-name" required minlength="2" maxlength="80"
+          placeholder="Type full name to sign electronically (e.g. Jane Maverick)"
+          style="flex:1;min-width:220px;padding:10px 14px;border:1.5px solid var(--border);border-radius:8px;font-size:0.9rem;font-family:inherit;">
+        <button type="submit" class="btn btn-success">✍️ Sign &amp; Confirm Delivery</button>
+      </form>
+    </div>
   </div>
 
   <!-- PREFERENCES -->
@@ -112,12 +128,30 @@
             <option value="department">Department Office</option>
           </select>
         </div>
-        <div class="form-group" style="justify-content:flex-end; gap:14px;">
+        <div class="form-group">
+          <label for="recipient-email">Campus Notification Email</label>
+          <input type="email" id="recipient-email" name="recipient-email" required placeholder="student.name@mnsu.edu">
+        </div>
+        <div class="form-group form-full">
+          <label>Preferred Handoff Method</label>
+          <div class="radio-group" role="radiogroup" aria-label="Preferred Handoff Method">
+            <label class="radio-pill">
+              <input type="radio" name="handoff-mode" value="Contactless Smart Locker" checked> Contactless Smart Locker
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="handoff-mode" value="Front Desk Drop"> Front Desk Drop
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="handoff-mode" value="Direct Signature Handoff"> Direct Signature Handoff
+            </label>
+          </div>
+        </div>
+        <div class="form-group form-full" style="flex-direction:row;gap:20px;flex-wrap:wrap;">
           <label class="checkbox-label">
-            <input type="checkbox" name="email-notifications"> Email Notifications
+            <input type="checkbox" name="email-notifications" checked> Email Notifications
           </label>
           <label class="checkbox-label">
-            <input type="checkbox" name="delivery-notifications"> Notify on Delivery
+            <input type="checkbox" name="delivery-notifications" checked> Notify on Delivery
           </label>
         </div>
       </div>
@@ -132,18 +166,18 @@
     <div class="kpi-grid">
       <div class="kpi-card green">
         <div class="kpi-label">🌱 CO₂ Saved</div>
-        <div class="kpi-value">2.4</div>
+        <div class="kpi-value" id="eco-co2">2.4</div>
         <div class="kpi-sub">lbs vs diesel delivery</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">⚡ Electric Miles</div>
-        <div class="kpi-value">3.2</div>
+        <div class="kpi-value" id="eco-miles">3.2</div>
         <div class="kpi-sub">zero-emission transport</div>
       </div>
       <div class="kpi-card gold">
         <div class="kpi-label">📦 Eco Deliveries</div>
-        <div class="kpi-value">8</div>
-        <div class="kpi-sub">your total CampusEco orders</div>
+        <div class="kpi-value" id="eco-deliveries">8</div>
+        <div class="kpi-sub">campus parcels tracked</div>
       </div>
     </div>
   </div>
