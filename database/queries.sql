@@ -29,22 +29,31 @@ ORDER BY
 
 -- Q2. Pessimistic Row-Locked Parcel Status Advance (MySQL InnoDB Transaction)
 -- Prevents lost updates when a Hub Operator and Courier update the same barcode concurrently.
+-- Q2. Pessimistic Row-Locked Parcel Status Advance
+-- Only packages currently Loaded can advance to En Route.
+-- Prevents invalid status transitions and concurrent lost updates.
+
 START TRANSACTION;
-SELECT id, status, signed_by, assigned_vehicle_id, battery_deducted
+
+SELECT
+    id,
+    status,
+    signed_by,
+    assigned_vehicle_id,
+    battery_deducted
 FROM packages
-WHERE tracking_number = 'PKG10234' AND deleted_at IS NULL
+WHERE tracking_number = 'PKG10234'
+    AND deleted_at IS NULL
 FOR UPDATE;
 
 UPDATE packages
 SET status = 'En Route',
     assigned_vehicle_id = COALESCE(assigned_vehicle_id, 1)
-WHERE tracking_number = 'PKG10234' AND deleted_at IS NULL;
-COMMIT;
+WHERE tracking_number = 'PKG10234'
+    AND deleted_at IS NULL
+    AND status = 'Loaded';
 
--- Q3. Soft-Delete Parcel Cancellation (Preserves ON DELETE RESTRICT Audit Trail)
-UPDATE packages
-SET deleted_at = CURRENT_TIMESTAMP
-WHERE tracking_number = 'PKG12345' AND deleted_at IS NULL;
+COMMIT;
 
 -- Q4. Cryptographic Hash-Chain Continuity Verification via SQL Window Function (LAG)
 -- Returns 0 broken links when every row's prev_hash equals the prior row's event_hash.
