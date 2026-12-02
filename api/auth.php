@@ -1,7 +1,7 @@
 <?php
 // ========================================================
-// CIS 483 / 583 - MNSU CampusEco
-// Phase 3: Task 3.4 - Secure User Authentication & Bcrypt Hashing
+// CIS 483 / CIS 583 - MNSU CampusEco
+// Phase 3 / Security Layer - Bcrypt Auth, HS256 JWT & CSRF Parity
 // Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
 
@@ -20,7 +20,19 @@ if ($method !== 'POST') {
     exit();
 }
 
-$data = json_decode(file_get_contents('php://input'), true) ?? [];
+if (!$pdo) {
+    http_response_code(503);
+    echo json_encode(['error' => 'Authentication database unavailable. Failing closed.']);
+    exit();
+}
+
+$data = json_decode(file_get_contents('php://input'), true);
+if (!is_array($data)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid JSON payload.']);
+    exit();
+}
+
 $action = $data['action'] ?? 'login';
 $username = trim((string)($data['username'] ?? ''));
 $password = (string)($data['password'] ?? '');
@@ -31,19 +43,7 @@ if ($username === '' || $password === '') {
     exit();
 }
 
-// Offline mock verification when MySQL is not running locally
-if (!$pdo) {
-    $demoHash = password_hash('maverick2026', PASSWORD_BCRYPT);
-    echo json_encode([
-        'status' => 'mock',
-        'username' => htmlspecialchars($username, ENT_QUOTES, 'UTF-8'),
-        'bcrypt_verified' => password_verify($password, $demoHash),
-        'algorithm' => 'PASSWORD_BCRYPT'
-    ]);
-    exit();
-}
-
-// 1. Register new recipient account with bcrypt password hash (never accept unauthenticated staff role)
+// 1. Register new recipient account (role locked to recipient)
 if ($action === 'register') {
     $email = filter_var(trim((string)($data['email'] ?? '')), FILTER_VALIDATE_EMAIL);
     if (!preg_match('/^[A-Za-z0-9_]{3,32}$/', $username)) {
@@ -51,38 +51,37 @@ if ($action === 'register') {
         echo json_encode(['error' => 'Username must be 3-32 alphanumeric/underscore characters.']);
         exit();
     }
-    if (strlen($password) < 8) {
+    if (strlen($password) < 8 || strlen($password) > 128) {
         http_response_code(400);
-        echo json_encode(['error' => 'Password must be at least 8 characters.']);
+        echo json_encode(['error' => 'Password must be 8-128 characters.']);
         exit();
     }
-    $role = 'recipient';
-
     if (!$email) {
         http_response_code(400);
         echo json_encode(['error' => 'A valid campus email address is required.']);
         exit();
     }
 
-    $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+    $role = 'recipient';
+    $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
 
     try {
         $pdo->beginTransaction();
         $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, role) VALUES (:u, :e, :h, :r)');
         $stmt->execute([
             ':u' => $username,
-            ':e' => $email,
+            ':e' => strtolower($email),
             ':h' => $passwordHash,
             ':r' => $role
         ]);
+        $uid = (int)$pdo->lastInsertId();
         $pdo->commit();
 
+        $userObj = ['id' => $uid, 'username' => $username, 'email' => strtolower($email), 'role' => $role];
+        $jwt = campuseco_issue_jwt($userObj);
+
         http_response_code(201);
-        echo json_encode([
-            'status' => 'success',
-            'username' => htmlspecialchars($username, ENT_QUOTES, 'UTF-8'),
-            'role' => $role
-        ]);
+        echo json_encode(['status' => 'success', 'token' => $jwt, 'user' => $userObj]);
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code(409);
@@ -91,8 +90,8 @@ if ($action === 'register') {
     exit();
 }
 
-// 2. Authenticate existing user with password_verify()
-$stmt = $pdo->prepare('SELECT id, username, email, password_hash, role FROM users WHERE username = :u LIMIT 1');
+// 2. Authenticate existing user with bcrypt + transparent cost upgrade
+$stmt = $pdo->prepare('SELECT id, username, email, password_hash, role FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1');
 $stmt->execute([':u' => $username]);
 $user = $stmt->fetch();
 
@@ -102,12 +101,18 @@ if (!$user || !password_verify($password, $user['password_hash'])) {
     exit();
 }
 
-echo json_encode([
-    'status' => 'success',
-    'user' => [
-        'id' => (int)$user['id'],
-        'username' => htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'),
-        'email' => htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'),
-        'role' => $user['role']
-    ]
-]);
+if (password_needs_rehash($user['password_hash'], PASSWORD_BCRYPT, ['cost' => 12])) {
+    $newHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+    $up = $pdo->prepare('UPDATE users SET password_hash = :h WHERE id = :id');
+    $up->execute([':h' => $newHash, ':id' => $user['id']]);
+}
+
+$userObj = [
+    'id' => (int)$user['id'],
+    'username' => $user['username'],
+    'email' => $user['email'],
+    'role' => $user['role']
+];
+$jwt = campuseco_issue_jwt($userObj);
+
+echo json_encode(['status' => 'success', 'token' => $jwt, 'user' => $userObj]);

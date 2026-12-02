@@ -1,0 +1,276 @@
+{
+  "meta": {
+    "nodeVersion": "v25.2.1",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpus": 10,
+    "timestamp": "2026-12-02T03:43:11.261Z",
+    "mutationRatePerSec": 5
+  },
+  "results": [
+    {
+      "transport": "polling-1000ms",
+      "clients": 10,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 110,
+        "min": 16.09,
+        "p25": 364.59,
+        "p50": 648.24,
+        "p75": 899.49,
+        "p95": 1349.89,
+        "p99": 1549.72,
+        "max": 1649.75,
+        "mean": 654.77,
+        "iqr": 534.9
+      },
+      "httpRequests": 24,
+      "wireBytes": 154409,
+      "cpuMs": 76.222,
+      "rssMb": 86.5625
+    },
+    {
+      "transport": "polling-500ms",
+      "clients": 10,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 110,
+        "min": 2.3,
+        "p25": 136.79,
+        "p50": 267.62,
+        "p75": 401.24,
+        "p95": 500.32,
+        "p99": 651.76,
+        "max": 701.51,
+        "mean": 270.66,
+        "iqr": 264.45
+      },
+      "httpRequests": 48,
+      "wireBytes": 446874,
+      "cpuMs": 107.996,
+      "rssMb": 90.71875
+    },
+    {
+      "transport": "sse",
+      "clients": 10,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 110,
+        "min": 2.55,
+        "p25": 3.05,
+        "p50": 3.33,
+        "p75": 3.78,
+        "p95": 4.39,
+        "p99": 4.79,
+        "max": 4.87,
+        "mean": 3.43,
+        "iqr": 0.73
+      },
+      "httpRequests": 10,
+      "wireBytes": 1418240,
+      "cpuMs": 52.404,
+      "rssMb": 73.109375
+    },
+    {
+      "transport": "websocket",
+      "clients": 10,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 110,
+        "min": 2.03,
+        "p25": 2.47,
+        "p50": 2.75,
+        "p75": 3.07,
+        "p95": 17.94,
+        "p99": 18.26,
+        "max": 18.33,
+        "mean": 4.13,
+        "iqr": 0.6
+      },
+      "httpRequests": 10,
+      "wireBytes": 1821890,
+      "cpuMs": 57.437,
+      "rssMb": 79.75
+    },
+    {
+      "transport": "polling-1000ms",
+      "clients": 50,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 550,
+        "min": 1.99,
+        "p25": 366.74,
+        "p50": 660.04,
+        "p75": 918.5,
+        "p95": 1369.58,
+        "p99": 1629.86,
+        "max": 1729.72,
+        "mean": 668.05,
+        "iqr": 551.76
+      },
+      "httpRequests": 119,
+      "wireBytes": 2085188,
+      "cpuMs": 139.235,
+      "rssMb": 82.984375
+    },
+    {
+      "transport": "polling-500ms",
+      "clients": 50,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 550,
+        "min": 1.88,
+        "p25": 144.07,
+        "p50": 276.62,
+        "p75": 403.58,
+        "p95": 512.65,
+        "p99": 690.61,
+        "max": 741.1,
+        "mean": 278.01,
+        "iqr": 259.51
+      },
+      "httpRequests": 236,
+      "wireBytes": 4135098,
+      "cpuMs": 189.494,
+      "rssMb": 93.546875
+    },
+    {
+      "transport": "sse",
+      "clients": 50,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 550,
+        "min": 4.67,
+        "p25": 6.57,
+        "p50": 7.82,
+        "p75": 8.98,
+        "p95": 10.65,
+        "p99": 11.75,
+        "max": 12.18,
+        "mean": 7.83,
+        "iqr": 2.41
+      },
+      "httpRequests": 50,
+      "wireBytes": 10421800,
+      "cpuMs": 134.775,
+      "rssMb": 109.578125
+    },
+    {
+      "transport": "websocket",
+      "clients": 50,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 550,
+        "min": 1.88,
+        "p25": 3.77,
+        "p50": 4.91,
+        "p75": 5.88,
+        "p95": 7.46,
+        "p99": 8.14,
+        "max": 8.5,
+        "mean": 4.88,
+        "iqr": 2.11
+      },
+      "httpRequests": 50,
+      "wireBytes": 10433050,
+      "cpuMs": 91.135,
+      "rssMb": 115.03125
+    },
+    {
+      "transport": "polling-1000ms",
+      "clients": 100,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 1100,
+        "min": 1.92,
+        "p25": 369.79,
+        "p50": 665.29,
+        "p75": 921.39,
+        "p95": 1376.11,
+        "p99": 1630.33,
+        "max": 1739.49,
+        "mean": 672.39,
+        "iqr": 551.6
+      },
+      "httpRequests": 237,
+      "wireBytes": 4153387,
+      "cpuMs": 178.875,
+      "rssMb": 112.171875
+    },
+    {
+      "transport": "polling-500ms",
+      "clients": 100,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 1100,
+        "min": 1.75,
+        "p25": 143.4,
+        "p50": 278.21,
+        "p75": 403.27,
+        "p95": 515.65,
+        "p99": 689.37,
+        "max": 745.18,
+        "mean": 278.17,
+        "iqr": 259.87
+      },
+      "httpRequests": 471,
+      "wireBytes": 8258683,
+      "cpuMs": 240.921,
+      "rssMb": 136.703125
+    },
+    {
+      "transport": "sse",
+      "clients": 100,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 1100,
+        "min": 7.14,
+        "p25": 10.3,
+        "p50": 12.5,
+        "p75": 14.73,
+        "p95": 16.72,
+        "p99": 17.66,
+        "max": 18.09,
+        "mean": 12.51,
+        "iqr": 4.43
+      },
+      "httpRequests": 100,
+      "wireBytes": 20869400,
+      "cpuMs": 213.09,
+      "rssMb": 157.171875
+    },
+    {
+      "transport": "websocket",
+      "clients": 100,
+      "durationSec": 2,
+      "mutations": 11,
+      "latency": {
+        "count": 1100,
+        "min": 2.53,
+        "p25": 4.99,
+        "p50": 6.92,
+        "p75": 8.75,
+        "p95": 10.25,
+        "p99": 11.36,
+        "max": 12.1,
+        "mean": 6.88,
+        "iqr": 3.76
+      },
+      "httpRequests": 100,
+      "wireBytes": 20905100,
+      "cpuMs": 142.631,
+      "rssMb": 164.359375
+    }
+  ]
+}

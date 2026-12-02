@@ -1,6 +1,6 @@
 // ========================================================
-// CIS 483: Web Applications & User Interface Design
-// Project: MNSU CampusEco - Smart Logistics System
+// CIS 483 / CIS 583: Web Applications & User Interface Design
+// Project: MNSU CampusEco - Smart Logistics System (Production Client)
 // Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
 
@@ -19,7 +19,7 @@ function Package(tracking, destination, size, weight, priority, status, signedBy
 function Vehicle(id, name, battery, status) {
   this.id = id;
   this.name = name;
-  this.battery = Number(battery) || 100;
+  this.battery = (battery === undefined || battery === null || battery === "") ? 100 : Number(battery);
   this.status = status || "Available";
 }
 
@@ -46,6 +46,7 @@ const CampusEco = (() => {
   const activeCourier = new EcoCourier("courier01", "Maverick Courier", "cart04");
 
   const state = {
+    version: 0,
     packages: defaultPackages,
     vehicles: [defaultVehicle],
     courier: activeCourier,
@@ -53,17 +54,39 @@ const CampusEco = (() => {
       { at: new Date().toISOString(), kind: "Status", tracking: "PKG10234", detail: "Loaded onto EcoCart 04" },
       { at: new Date().toISOString(), kind: "Registration", tracking: "PKG12345", detail: "Checked in at Central Hub" }
     ],
+    dispatch: {
+      note: "EcoCart 04 en route to Centennial Student Union with priority packages.",
+      view: "active"
+    },
     selectedTracking: "PKG10234",
+    prefsLoadedFor: null,
+    prefsDirty: false,
     serverOnline: false,
     sseConnected: false,
     authToken: null,
     authUser: null
   };
 
-  // Escape HTML characters to prevent XSS
+  const msgTimers = {};
+  const inFlightOps = new Set();
+  let eventSource = null;
+  let telemetryTimer = null;
+  let telemetryInFlight = false;
+
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
+
+  function getCookie(name) {
+    const parts = document.cookie ? document.cookie.split("; ") : [];
+    for (const part of parts) {
+      const idx = part.indexOf("=");
+      if (idx > 0 && part.slice(0, idx) === name) {
+        try { return decodeURIComponent(part.slice(idx + 1)); } catch (e) { return part.slice(idx + 1); }
+      }
+    }
+    return "";
+  }
 
   function setSyncPill(mode, text) {
     const pill = $("#sync-status-pill");
@@ -74,9 +97,9 @@ const CampusEco = (() => {
   function showSyncError(errMsg) {
     const banner = $("#sync-alert");
     if (banner.length) {
-      banner.text(`⚠️ Server Sync Notice: ${errMsg}`).stop(true, true).slideDown(150);
+      banner.text(`Server Sync Notice: ${errMsg}`).stop(true, true).slideDown(150);
     }
-    setSyncPill("error", "🔴 Sync Issue");
+    setSyncPill("error", "Sync Issue");
   }
 
   function clearSyncError() {
@@ -84,12 +107,12 @@ const CampusEco = (() => {
     if (banner.length && banner.is(":visible")) banner.slideUp(150);
   }
 
-  // Animated jQuery status notifications & floating toasts
   const message = (area, text, error = false) => {
     const el = $("#" + area + "-message");
     if (el.length) {
-      el.stop(true, true).hide().text(text).toggleClass("error", error).slideDown(200);
-      setTimeout(() => el.fadeOut(500), 4000);
+      if (msgTimers[area]) clearTimeout(msgTimers[area]);
+      el.stop(true, true).removeClass("is-hidden").hide().text(text).toggleClass("error", error).slideDown(200);
+      msgTimers[area] = setTimeout(() => el.fadeOut(500), 4200);
     }
     if (window.showToast) showToast(text, error ? "error" : "success");
   };
@@ -127,24 +150,24 @@ const CampusEco = (() => {
     const expectedRole = $("#staff-auth-card").data("portal-role");
     if (state.authUser && state.authToken) {
       const roleMatch = !expectedRole || state.authUser.role === expectedRole || state.authUser.role === "operator";
-      $("#auth-actions-logged-in").css("display", "flex");
+      $("#auth-actions-logged-in").removeClass("is-hidden");
       $("#auth-user-badge").text(`${state.authUser.username} • ${state.authUser.role.toUpperCase()}`);
       if (roleMatch) {
-        $("#staff-login-form").hide();
+        $("#staff-login-form").addClass("is-hidden");
         $("#auth-session-status").text(
           `Authenticated session active (${state.authUser.email}). Write operations authorized.`
         );
       } else {
-        $("#staff-login-form").show();
+        $("#staff-login-form").removeClass("is-hidden");
         $("#auth-session-status").text(
           `Signed in as ${state.authUser.role}; please switch to an authorized ${expectedRole} account below.`
         );
       }
     } else {
-      $("#staff-login-form").show();
-      $("#auth-actions-logged-in").hide();
+      $("#staff-login-form").removeClass("is-hidden");
+      $("#auth-actions-logged-in").addClass("is-hidden");
       $("#auth-session-status").text(
-        `Sign in required for ${expectedRole || "staff"} actions (uses scrypt + signed Bearer token).`
+        `Sign in required for ${expectedRole || "staff"} actions (uses async scrypt + HS256 JWT + CSRF).`
       );
     }
   }
@@ -171,27 +194,40 @@ const CampusEco = (() => {
     } catch (e) {}
   }
 
-  // Authoritative HTTP request handler with explicit write-error propagation
+  async function ensureCsrfCookie() {
+    if (!window.location.protocol.startsWith("http") || getCookie("campuseco_csrf")) return;
+    try {
+      await fetch("/api/auth/csrf", { credentials: "same-origin" });
+    } catch (e) {}
+  }
+
+  // Authoritative HTTP request handler with CSRF double-submit & explicit error separation (4xx vs 5xx/net)
   async function request(url, options = {}) {
     const method = (options.method || "GET").toUpperCase();
     const isWrite = method !== "GET";
 
     if (window.location.protocol.startsWith("http")) {
+      if (isWrite) await ensureCsrfCookie();
+
       const headers = { "Content-Type": "application/json", ...options.headers };
       if (state.authToken) {
         headers.Authorization = `Bearer ${state.authToken}`;
       }
+      const csrf = getCookie("campuseco_csrf");
+      if (isWrite && csrf) {
+        headers["X-CSRF-Token"] = csrf;
+      }
 
       let response;
       try {
-        response = await fetch(url, { ...options, headers });
+        response = await fetch(url, { ...options, headers, credentials: "same-origin" });
       } catch (netErr) {
         state.serverOnline = false;
         if (isWrite) {
           showSyncError(`Server unreachable during ${method} ${url}. Write was NOT persisted.`);
           throw new Error("Server unreachable — changes could not be saved.");
         }
-        setSyncPill("polling", "🟡 Offline Fallback");
+        setSyncPill("polling", "Offline Fallback");
         loadStorage();
         return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
       }
@@ -202,7 +238,7 @@ const CampusEco = (() => {
           saveAuthSession(null, null);
         }
         const errMsg = payload.error || `Server error (${response.status})`;
-        if (isWrite) showSyncError(errMsg);
+        if (response.status >= 500) showSyncError(errMsg);
         throw new Error(errMsg);
       }
 
@@ -213,24 +249,31 @@ const CampusEco = (() => {
 
     // Standalone file:// preview fallback
     state.serverOnline = false;
-    setSyncPill("polling", "🟡 Local Preview");
+    setSyncPill("polling", "Local Preview");
     loadStorage();
     return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
   }
 
   function applyStatePayload(data) {
     if (!data || !Array.isArray(data.packages)) return;
+    // Ignore stale out-of-order HTTP snapshots when server version is older
+    if (typeof data.version === "number" && data.version < state.version) return;
+    if (typeof data.version === "number") state.version = data.version;
+
     state.packages = data.packages;
     if (Array.isArray(data.vehicles) && data.vehicles.length) state.vehicles = data.vehicles;
     if (Array.isArray(data.events) && data.events.length) state.events = data.events;
-    if (data.dispatch) state.dispatch = data.dispatch;
+    if (data.dispatch) {
+      state.dispatch = data.dispatch;
+      window.dispatchEvent(new CustomEvent("campuseco:dispatch", { detail: data.dispatch }));
+    }
+
     syncStorage();
     renderHub();
     renderCrew();
     renderDispatchAdvisory();
     updateLiveTrackingIfActive();
     renderEcoImpact();
-    pollTelemetry();
   }
 
   async function refresh() {
@@ -238,7 +281,7 @@ const CampusEco = (() => {
       const data = await request("/api/state");
       applyStatePayload(data);
       if (state.serverOnline && !state.sseConnected) {
-        setSyncPill("polling", "🟢 Live HTTP Sync");
+        setSyncPill("polling", "Live HTTP Sync");
       }
     } catch (e) {
       loadStorage();
@@ -247,30 +290,62 @@ const CampusEco = (() => {
     }
   }
 
-  // Real-time Server-Sent Events (SSE) subscription for instant cross-tab updates
   function connectSSE() {
     if (!window.EventSource || !window.location.protocol.startsWith("http")) return;
-    try {
-      const es = new EventSource("/api/stream");
-      es.addEventListener("state_update", evt => {
-        state.sseConnected = true;
-        state.serverOnline = true;
-        clearSyncError();
-        setSyncPill("sse", "🟢 Real-Time SSE Synced");
-        try {
-          applyStatePayload(JSON.parse(evt.data));
-        } catch (e) {}
-      });
-      es.onerror = () => {
-        state.sseConnected = false;
-        setSyncPill("polling", "🟡 Reconnecting…");
-      };
-    } catch (e) {}
+    if (eventSource) {
+      try { eventSource.close(); } catch (e) {}
+    }
+
+    const es = new EventSource("/api/stream");
+    eventSource = es;
+
+    es.addEventListener("state_update", evt => {
+      state.sseConnected = true;
+      state.serverOnline = true;
+      clearSyncError();
+      setSyncPill("sse", "Real-Time SSE Synced");
+      try {
+        applyStatePayload(JSON.parse(evt.data));
+      } catch (e) {}
+    });
+
+    es.onerror = () => {
+      state.sseConnected = false;
+      setSyncPill("polling", "Reconnecting…");
+      if (es.readyState === EventSource.CLOSED) {
+        setTimeout(connectSSE, 3000);
+      }
+    };
   }
 
-  // Poll /api/telemetry on Eco-Transit Driver Portal & animate jQuery marker
+  // Update interactive SVG campus corridor path & EcoCart marker (CSP-clean)
+  function updateSvgCorridor(pct, vehicleName) {
+    const basePath = document.getElementById("corridor-base-path");
+    const progPath = document.getElementById("corridor-progress-path");
+    const cartNode = document.getElementById("svg-cart-marker");
+    const cartLabel = document.getElementById("svg-cart-label");
+    if (!basePath || !progPath || !cartNode) return;
+
+    const totalLen = basePath.getTotalLength();
+    const clampedPct = Math.max(8, Math.min(92, Number(pct) || 8));
+    const normalized = (clampedPct - 8) / (92 - 8);
+    const drawLen = totalLen * normalized;
+
+    progPath.setAttribute("stroke-dasharray", `${drawLen.toFixed(1)} ${totalLen.toFixed(1)}`);
+    const pt = basePath.getPointAtLength(drawLen);
+    cartNode.setAttribute("transform", `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`);
+    if (cartLabel && vehicleName) cartLabel.textContent = vehicleName;
+
+    document.querySelectorAll(".corridor-node").forEach(node => {
+      const stopPct = Number(node.dataset.stopPct || 0);
+      node.classList.toggle("is-passed", clampedPct >= stopPct + 4);
+      node.classList.toggle("is-current", Math.abs(clampedPct - stopPct) <= 6);
+    });
+  }
+
   async function pollTelemetry() {
-    if (!$("#cart-marker").length || !window.location.protocol.startsWith("http")) return;
+    if (!$("#svg-cart-marker").length || !window.location.protocol.startsWith("http") || telemetryInFlight) return;
+    telemetryInFlight = true;
     try {
       const t = await request("/api/telemetry");
       if (!t || !t.gps) return;
@@ -282,17 +357,29 @@ const CampusEco = (() => {
       if (t.rangeMiles !== undefined) $("#telemetry-range").text(t.rangeMiles);
       if (t.destination) $("#telemetry-dest").text(t.destination);
       if (t.timestamp) $("#telemetry-updated").text(`Live stream • ${t.timestamp}`);
-      if (t.vehicle) $("#cart-marker").text(`🛺 ${t.vehicle}`);
-
-      const pct = Math.max(6, Math.min(94, Number(t.progressPct) || 30));
-      $("#cart-marker").stop(true).animate({ left: pct + "%" }, 650);
-    } catch (e) {}
+      updateSvgCorridor(t.progressPct, t.vehicle || "EcoCart 04");
+    } catch (e) {
+    } finally {
+      telemetryInFlight = false;
+    }
   }
 
-  function safe(area, fn) {
-    Promise.resolve().then(fn).catch(e => {
-      message(area, e.message, true);
-    });
+  function scheduleTelemetrySoon() {
+    if (telemetryTimer) clearTimeout(telemetryTimer);
+    telemetryTimer = setTimeout(pollTelemetry, 120);
+  }
+
+  function safe(area, fn, lockKey = null) {
+    if (lockKey && inFlightOps.has(lockKey)) return;
+    if (lockKey) inFlightOps.add(lockKey);
+    Promise.resolve()
+      .then(fn)
+      .catch(e => {
+        message(area, e.message, true);
+      })
+      .finally(() => {
+        if (lockKey) inFlightOps.delete(lockKey);
+      });
   }
 
   function badgeStatus(s) {
@@ -320,48 +407,52 @@ const CampusEco = (() => {
     $("#delivered-packages").text(state.packages.filter(p => p.status === "Delivered").length);
     $("#pending-packages").text(state.packages.filter(p => p.status === "Received").length);
 
-    const term = ($("#package-search").val() || "").toLowerCase();
-    const filtered = state.packages.filter(p =>
-      (p.tracking + " " + p.destination + " " + (p.priority || "")).toLowerCase().includes(term)
-    );
+    // Avoid tearing down rows while operator has a status dropdown focused/open
+    const activeEl = document.activeElement;
+    if (!activeEl || !$(activeEl).closest("#hub-rows").length) {
+      const term = ($("#package-search").val() || "").toLowerCase();
+      const filtered = state.packages.filter(p =>
+        (p.tracking + " " + p.destination + " " + (p.priority || "")).toLowerCase().includes(term)
+      );
 
-    if (filtered.length === 0) {
-      $("#hub-rows").html('<tr><td colspan="8" class="empty-state">No packages match your search</td></tr>');
-    } else {
-      $("#hub-rows").html(filtered.map(p => `
-        <tr>
-          <td><strong>${escapeHtml(p.tracking)}</strong></td>
-          <td>
-            ${escapeHtml(p.destination)}
-            ${p.signedBy ? `<div style="font-size:0.74rem;color:#15803d;font-weight:600;">✍️ Signed: ${escapeHtml(p.signedBy)}</div>` : ""}
-          </td>
-          <td>${escapeHtml(p.size || "Medium")}</td>
-          <td>${escapeHtml(p.weight || "1.0")} lbs</td>
-          <td>${badgePriority(p.priority)}</td>
-          <td>${badgeStatus(p.status)}</td>
-          <td>
-            <select class="status-select" data-tracking="${escapeHtml(p.tracking)}">
-              ${statuses.map(st => `<option ${st === p.status ? "selected" : ""} value="${st}">${st}</option>`).join("")}
-            </select>
-          </td>
-          <td>
-            <button type="button" class="btn btn-danger-ghost delete-package" data-tracking="${escapeHtml(p.tracking)}" title="Cancel package">🗑️</button>
-          </td>
-        </tr>
-      `).join(""));
+      if (filtered.length === 0) {
+        $("#hub-rows").html('<tr><td colspan="8" class="empty-state">No packages match your search</td></tr>');
+      } else {
+        $("#hub-rows").html(filtered.map(p => `
+          <tr>
+            <td><strong>${escapeHtml(p.tracking)}</strong></td>
+            <td>
+              ${escapeHtml(p.destination)}
+              ${p.signedBy ? `<div class="signed-meta">Signed: ${escapeHtml(p.signedBy)}</div>` : ""}
+            </td>
+            <td>${escapeHtml(p.size || "Medium")}</td>
+            <td>${escapeHtml(p.weight || "1.0")} lbs</td>
+            <td>${badgePriority(p.priority)}</td>
+            <td>${badgeStatus(p.status)}</td>
+            <td>
+              <select class="status-select" data-tracking="${escapeHtml(p.tracking)}" aria-label="Status for ${escapeHtml(p.tracking)}">
+                ${statuses.map(st => `<option ${st === p.status ? "selected" : ""} value="${st}">${st}</option>`).join("")}
+              </select>
+            </td>
+            <td>
+              <button type="button" class="btn btn-danger-ghost delete-package" data-tracking="${escapeHtml(p.tracking)}" aria-label="Cancel package ${escapeHtml(p.tracking)}" title="Cancel package">Cancel</button>
+            </td>
+          </tr>
+        `).join(""));
+      }
     }
 
     if ($("#event-list").length) {
-      const icons = { Status: "🔄", Registration: "📥", Delivery: "✅" };
       $("#event-list").html(state.events.slice(0, 8).map(e => {
         const timeStr = e.at ? new Date(e.at).toLocaleTimeString() : (e.time || "");
         const trackStr = e.tracking || e.packageId || "Vehicle";
         const detailStr = e.detail || e.text || "";
+        const actorStr = e.actor ? ` (${e.actor})` : "";
         return `
           <li>
             <div class="event-dot ${e.kind === "Registration" ? "gold" : e.kind === "Delivery" ? "green" : ""}"></div>
             <div>
-              <div>${icons[e.kind] || "📡"} <strong>${escapeHtml(trackStr)}</strong> — ${escapeHtml(detailStr)}</div>
+              <div><strong>${escapeHtml(trackStr)}</strong>${escapeHtml(actorStr)} — ${escapeHtml(detailStr)}</div>
               <div class="event-time">${escapeHtml(timeStr)}</div>
             </div>
           </li>
@@ -381,21 +472,25 @@ const CampusEco = (() => {
     const bPct = cart.battery ?? 82;
 
     $("#battery-display, #driver-battery-display").text(bPct + "%");
-    $("#battery-bar")
-      .css("width", bPct + "%")
+    $("#battery-meter")
+      .attr("value", bPct)
       .removeClass("warn crit")
       .addClass(bPct < 20 ? "crit" : bPct < 40 ? "warn" : "");
     $("#battery-status-text").text(
-      bPct < 20 ? "⚠️ Low (<20%) — swap at Ellis Hub!" :
+      bPct < 20 ? "Low (<20%) — swap at Ellis Hub!" :
       bPct < 40 ? "Moderate — plan recharge soon" :
       `${cart.status || "On Delivery"} • Ready for route`
     );
     $("#assigned-vehicle, #driver-vehicle-name").text(cart.name || "EcoCart 04");
 
     const urgentOnly = $("#urgent-only-filter").is(":checked");
-    const activeList = state.packages.filter(p =>
+    let activeList = state.packages.filter(p =>
       p.status !== "Delivered" && (!urgentOnly || p.priority === "Urgent")
     );
+    if (state.dispatch && state.dispatch.view === "active") {
+      activeList = activeList.slice().sort((a, b) => (a.priority === "Urgent" ? -1 : 1) - (b.priority === "Urgent" ? -1 : 1));
+    }
+
     $("#delivery-count, #driver-deliveries-count").text(state.packages.filter(p => p.status !== "Delivered").length);
     const transitOrDone = state.packages.filter(p => p.status === "En Route" || p.status === "Delivered");
     const co2Lbs = transitOrDone.reduce((sum, p) => sum + (p.status === "Delivered" ? 0.65 : 0.30) + ((Number(p.weight) || 1) * 0.04), 0);
@@ -410,7 +505,7 @@ const CampusEco = (() => {
           <td>${escapeHtml(p.destination)}</td>
           <td>${badgePriority(p.priority)}</td>
           <td>${badgeStatus(p.status)}</td>
-          <td><button class="btn btn-ghost btn-sm advance-package" data-tracking="${escapeHtml(p.tracking)}">▶ Advance</button></td>
+          <td><button type="button" class="btn btn-ghost btn-sm advance-package" data-tracking="${escapeHtml(p.tracking)}" aria-label="Advance status for ${escapeHtml(p.tracking)}">Advance</button></td>
         </tr>
       `).join(""));
     }
@@ -428,10 +523,12 @@ const CampusEco = (() => {
   // 3. Package Tracking & Recipient Sign-Off View
   // ------------------------------------------------------
   function showTracking(p) {
+    const isNewSelection = state.prefsLoadedFor !== p.tracking;
     state.selectedTracking = p.tracking;
     $("#not-found-banner").hide();
     $("#track-id-display").text(p.tracking);
     $("#track-dest-display").text(p.destination);
+
     const assigned = p.assignedVehicle || (p.status === "Received" ? "Awaiting Hub Staging" : (state.vehicles[0]?.name || "EcoCart 04"));
     if ($("#track-vehicle-display").length) {
       $("#track-vehicle-display").text(assigned);
@@ -441,9 +538,11 @@ const CampusEco = (() => {
     }
     if (window.updateTrackingSteps) updateTrackingSteps(p.status);
 
+    $("#signoff-box").removeClass("is-hidden").show();
     if (p.signedBy) {
       $("#signed-banner")
-        .html(`✅ Electronically signed by <strong>${escapeHtml(p.signedBy)}</strong> at ${escapeHtml(p.signedAt || "just now")} (Signature Locked)`)
+        .html(`Electronically signed by <strong>${escapeHtml(p.signedBy)}</strong> at ${escapeHtml(p.signedAt || "just now")} (Signature Locked)`)
+        .removeClass("is-hidden")
         .slideDown(200);
       $("#signoff-form").hide();
     } else {
@@ -451,39 +550,43 @@ const CampusEco = (() => {
       $("#signoff-form").show();
     }
 
-    if ($("#delivery-location").length) {
-      if (p.preferredLocation) {
-        const opt = $("#delivery-location option").filter((_, o) => $(o).text().trim() === p.preferredLocation);
-        $("#delivery-location").val(opt.length ? opt.val() : "");
-      } else {
-        $("#delivery-location").val("");
+    // Populate preferences only when switching tracking ID or while form is clean (never overwrite active edits)
+    if (isNewSelection || !state.prefsDirty) {
+      state.prefsLoadedFor = p.tracking;
+      state.prefsDirty = false;
+      if ($("#delivery-location").length) {
+        if (p.preferredLocation) {
+          const opt = $("#delivery-location option").filter((_, o) => $(o).text().trim() === p.preferredLocation);
+          $("#delivery-location").val(opt.length ? opt.val() : "");
+        } else {
+          $("#delivery-location").val("");
+        }
       }
-    }
-    if ($("#recipient-email").length) {
-      $("#recipient-email").val(p.recipientEmail || "");
-    }
-    if ($('input[name="handoff-mode"]').length) {
-      const targetMode = p.handoffMode || "Contactless Smart Locker";
-      $('input[name="handoff-mode"]').prop("checked", false)
-        .filter((_, el) => $(el).val() === targetMode)
-        .prop("checked", true);
+      if ($("#recipient-email").length) {
+        $("#recipient-email").val(p.recipientEmail || "");
+      }
+      if ($('input[name="handoff-mode"]').length) {
+        const targetMode = p.handoffMode || "Contactless Smart Locker";
+        $('input[name="handoff-mode"]').prop("checked", false)
+          .filter((_, el) => $(el).val() === targetMode)
+          .prop("checked", true);
+      }
     }
   }
 
   function updateLiveTrackingIfActive() {
-    if (state.selectedTracking && $("#track-id-display").length) {
-      const p = state.packages.find(x => x.tracking.toUpperCase() === state.selectedTracking.toUpperCase());
-      if (p) {
-        showTracking(p);
-      } else {
-        $("#signed-banner").hide();
-        $("#signoff-form").hide();
-        $("#track-status-display").text("Cancelled / Removed");
-        if (window.updateTrackingSteps) updateTrackingSteps("");
-        $("#not-found-banner")
-          .text(`⚠️ Package "${state.selectedTracking}" was removed or cancelled at the Central Hub.`)
-          .slideDown(200);
-      }
+    if (!state.selectedTracking || !$("#track-id-display").length) return;
+    const p = state.packages.find(x => x.tracking.toUpperCase() === state.selectedTracking.toUpperCase());
+    if (p) {
+      showTracking(p);
+    } else {
+      $("#signed-banner").hide();
+      $("#signoff-form").hide();
+      if (window.updateTrackingSteps) updateTrackingSteps("");
+      $("#track-status-display").text("Cancelled / Removed");
+      $("#not-found-banner")
+        .text(`Package "${state.selectedTracking}" was removed or cancelled at the Central Hub.`)
+        .slideDown(200);
     }
   }
 
@@ -508,17 +611,24 @@ const CampusEco = (() => {
   function init() {
     loadAuthSession();
     renderAuthUI();
+    ensureCsrfCookie();
+
     if (state.authToken && window.location.protocol.startsWith("http")) {
       request("/api/auth/me").then(r => {
         if (r && r.user) saveAuthSession(state.authToken, r.user);
       }).catch(() => saveAuthSession(null, null));
     }
 
-    refresh();
+    refresh().then(pollTelemetry);
     connectSSE();
-    pollTelemetry();
 
-    // Staff Authentication Form & Demo Quick Sign-In
+    window.addEventListener("pagehide", () => {
+      if (eventSource) {
+        try { eventSource.close(); } catch (e) {}
+      }
+    });
+
+    // Staff Authentication & Demo Sign-In (zero embedded HTML passwords)
     $("#staff-login-form").on("submit", e => {
       e.preventDefault();
       const area = $("#hub-rows").length ? "hub" : "crew";
@@ -531,33 +641,58 @@ const CampusEco = (() => {
           $("#staff-login-form")[0].reset();
           message(area, `Signed in as ${res.user.username} (${res.user.role})`);
         }
-      });
+      }, "auth-login");
     });
 
     $("#btn-demo-signin").on("click", function () {
-      const user = $(this).data("demo-user");
-      const pass = $(this).data("demo-pass");
-      $("#login-username").val(user);
-      $("#login-password").val(pass);
-      $("#staff-login-form").trigger("submit");
+      const portal = $(this).data("demo-portal") || "operator";
+      const area = $("#hub-rows").length ? "hub" : "crew";
+      safe(area, async () => {
+        const res = await request("/api/auth/demo-login", json("POST", { portal }));
+        if (res && res.token) {
+          saveAuthSession(res.token, res.user);
+          message(area, `Signed in as ${res.user.username} (${res.user.role})`);
+        }
+      }, "auth-demo");
     });
 
     $("#btn-staff-logout").on("click", () => {
       const area = $("#hub-rows").length ? "hub" : "crew";
-      saveAuthSession(null, null);
-      message(area, "Signed out of staff session");
+      safe(area, async () => {
+        await request("/api/auth/logout", json("POST", {})).catch(() => {});
+        saveAuthSession(null, null);
+        message(area, "Signed out and session token revoked");
+      }, "auth-logout");
     });
 
-    // Export CSV Manifest (Central Hub)
+    // Blob-based Authenticated CSV Manifest Download (zero URL query token leak)
     $("#btn-export-csv").on("click", () => {
-      if (!state.authToken) {
-        message("hub", "Please sign in as Hub Operator before exporting manifest CSV", true);
-        return;
-      }
-      window.location.href = `/api/packages/export.csv?token=${encodeURIComponent(state.authToken)}`;
+      safe("hub", async () => {
+        if (!state.authToken) {
+          throw new Error("Please sign in as Hub Operator before exporting manifest CSV");
+        }
+        const res = await fetch("/api/packages/export.csv", {
+          credentials: "same-origin",
+          headers: { Authorization: `Bearer ${state.authToken}` }
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || `Export failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "campuseco-manifest.csv";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        message("hub", "Downloaded campuseco-manifest.csv");
+      }, "export-csv");
     });
 
-    // 0. Central Hub: Auto-Generate Unique ID Button
+    // Central Hub: Auto ID
     $("#btn-gen-id").on("click", () => {
       let uniqueId = generateUniqueTracking();
       while (state.packages.some(p => p.tracking === uniqueId)) {
@@ -567,7 +702,7 @@ const CampusEco = (() => {
       if (window.showToast) showToast(`Generated unique ID: ${uniqueId}`, "success");
     });
 
-    // 1. Central Hub: Register Form Submit
+    // Central Hub: Register Form Submit
     $("#register-form").on("submit", e => {
       e.preventDefault();
       safe("hub", async () => {
@@ -575,7 +710,7 @@ const CampusEco = (() => {
         const destination = $("#new-destination").val().trim();
         const size = $("#new-size").val() || "Medium";
         const weight = Number($("#new-weight").val()) || 1.0;
-        const priority = $('input[name="priority"]:checked').val() || $("#new-priority").val() || "Normal";
+        const priority = $('input[name="priority"]:checked').val() || "Normal";
 
         const newPkg = new Package(tracking, destination, size, weight, priority, "Received");
         const res = await request("/api/packages", json("POST", newPkg));
@@ -592,31 +727,33 @@ const CampusEco = (() => {
 
         $("#register-form")[0].reset();
         message("hub", `Registered ${newPkg.tracking} successfully`);
-      });
+      }, "register-pkg");
     });
 
-    // 2. Central Hub: Live Keystroke Search Filter
     $("#package-search").on("input keyup", renderHub);
 
-    // 3a. Central Hub: Dropdown Status Change
     $("#hub-rows").on("change", ".status-select", function () {
       const tracking = this.dataset.tracking;
       const status = this.value;
       safe("hub", async () => {
-        const res = await request("/api/packages", json("PUT", { tracking, status }));
-        if (res && res.offline) {
-          const item = state.packages.find(p => p.tracking === tracking);
-          if (item) item.status = status;
-          syncStorage();
-          renderHub();
-        } else {
-          await refresh();
+        try {
+          const res = await request("/api/packages", json("PUT", { tracking, status }));
+          if (res && res.offline) {
+            const item = state.packages.find(p => p.tracking === tracking);
+            if (item) item.status = status;
+            syncStorage();
+            renderHub();
+          } else {
+            await refresh();
+          }
+          message("hub", `${tracking} updated to ${status}`);
+        } catch (err) {
+          renderHub(); // Revert dropdown back to persisted server status
+          throw err;
         }
-        message("hub", `${tracking} updated to ${status}`);
-      });
+      }, `status-${tracking}`);
     });
 
-    // 3b. Central Hub: Cancel / Delete Package
     $("#hub-rows").on("click", ".delete-package", function () {
       const tracking = this.dataset.tracking;
       safe("hub", async () => {
@@ -629,21 +766,36 @@ const CampusEco = (() => {
           await refresh();
         }
         message("hub", `Removed package ${tracking}`);
-      });
+      }, `delete-${tracking}`);
     });
 
-    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel & Governor Check
-    $("#toggle-route-options").on("click", () => {
-      $("#route-options-panel").stop(true, true).slideToggle(250);
+    // Eco-Transit: Route Options slide-out & Governor toggle
+    $("#toggle-route-options").on("click", function () {
+      const panel = $("#route-options-panel");
+      const expanded = $(this).attr("aria-expanded") === "true";
+      $(this).attr("aria-expanded", String(!expanded));
+      panel.stop(true, true).slideToggle(250);
     });
     $("#urgent-only-filter").on("change", renderCrew);
     $("#governor-check").on("change", function () {
       const active = $(this).is(":checked");
-      $("#speed-sub").text(active ? "mph — walkway governed (12 mph max)" : "⚠️ Governor override alert — walkway limit active");
+      $("#speed-sub").text(active ? "mph — walkway governed (12 mph max)" : "Governor override notice active");
       if (window.showToast) showToast(active ? "12 mph pedestrian speed governor enabled" : "Speed governor warning toggled", active ? "success" : "warning");
     });
 
-    // 4b. Eco-Transit: Claim Next Delivery
+    // Interactive SVG Corridor Stop Nodes
+    $(".corridor-node").on("click keydown", function (e) {
+      if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+      if (e.type === "keydown") e.preventDefault();
+      const name = this.dataset.stopName || "";
+      const code = this.dataset.stopCode || "";
+      const coords = this.dataset.stopCoords || "";
+      const count = state.packages.filter(p => p.status !== "Delivered" && p.destination.toLowerCase().includes(name.split(" ")[0].toLowerCase())).length;
+      $("#inspector-stop-title").html(`<strong>${escapeHtml(name)}</strong> (${escapeHtml(code)})`);
+      $("#inspector-stop-coords").text(`${coords} • ${count} active parcel(s) queued here`);
+    });
+
+    // Eco-Transit: Claim Next Delivery
     $("#claim-delivery, #claim-delivery-btn").on("click", () => {
       safe("crew", async () => {
         const nextPkg = state.packages.find(p => p.status === "Received");
@@ -657,34 +809,35 @@ const CampusEco = (() => {
           renderCrew();
         } else {
           await refresh();
+          scheduleTelemetrySoon();
         }
         message("crew", `Claimed ${nextPkg.tracking} into EcoCart`);
-      });
+      }, "claim-delivery");
     });
 
-    // 5. Eco-Transit: Advance Single Package to Next Step
+    // Eco-Transit: Advance Single Package
     $(document).on("click", ".advance-package", function () {
       const id = this.dataset.tracking;
       safe("crew", async () => {
         const p = state.packages.find(x => x.tracking === id);
         if (!p) return;
-        const nextIndex = statuses.indexOf(p.status) + 1;
-        if (nextIndex < statuses.length) {
-          const nextStatus = statuses[nextIndex];
-          const res = await request("/api/packages", json("PUT", { tracking: p.tracking, status: nextStatus }));
-          if (res && res.offline) {
-            p.status = nextStatus;
-            syncStorage();
-            renderCrew();
-          } else {
-            await refresh();
-          }
-          message("crew", `${id} is now ${nextStatus}`);
+        const idx = statuses.indexOf(p.status);
+        if (idx < 0 || idx + 1 >= statuses.length) return;
+        const nextStatus = statuses[idx + 1];
+        const res = await request("/api/packages", json("PUT", { tracking: p.tracking, status: nextStatus }));
+        if (res && res.offline) {
+          p.status = nextStatus;
+          syncStorage();
+          renderCrew();
+        } else {
+          await refresh();
+          scheduleTelemetrySoon();
         }
-      });
+        message("crew", `${id} is now ${nextStatus}`);
+      }, `advance-${id}`);
     });
 
-    // 6. Eco-Transit: Persistent Vehicle Battery Report Form
+    // Eco-Transit: Vehicle Battery Report
     $("#battery-form").on("submit", e => {
       e.preventDefault();
       safe("crew", async () => {
@@ -701,19 +854,20 @@ const CampusEco = (() => {
         }));
 
         if (res && res.offline) {
-          const cart = state.vehicles[0] || defaultVehicle;
+          const cart = state.vehicles.find(v => v.id === cartSelect) || state.vehicles[0] || defaultVehicle;
           cart.battery = batteryVal;
           cart.status = statusVal;
           cart.name = cartName;
           renderCrew();
         } else {
           await refresh();
+          scheduleTelemetrySoon();
         }
-        message("crew", `Battery report persisted: ${cartName} at ${batteryVal}%`);
-      });
+        message("crew", `Battery report saved: ${cartName} at ${batteryVal}%`);
+      }, "battery-report");
     });
 
-    // 7. Recipient: Track Package Lookup & Quick-Try Pills
+    // Recipient: Package Lookup & Quick-Try Pills
     $(".quick-track-btn").on("click", function () {
       const id = $(this).data("track");
       $("#tracking-number").val(id);
@@ -727,23 +881,38 @@ const CampusEco = (() => {
         await refresh();
         const p = state.packages.find(x => x.tracking.toUpperCase() === id);
         if (!p) {
+          state.selectedTracking = null;
+          state.prefsLoadedFor = null;
+          state.prefsDirty = false;
+          $("#signed-banner").hide();
+          $("#signoff-form").hide();
+          $("#signoff-box").addClass("is-hidden");
+          $("#track-id-display").text(id || "—");
+          $("#track-dest-display").text("Not Found");
+          $("#track-vehicle-display").text("—");
+          if (window.updateTrackingSteps) updateTrackingSteps("");
+          $("#track-status-display").text("Not Found");
           $("#not-found-banner")
-            .text(`❌ Tracking number "${id}" was not found. Please check the barcode and try again.`)
+            .text(`Tracking number "${id}" was not found. Please check the barcode and try again.`)
             .slideDown(200);
           throw new Error(`Tracking number "${id}" not found`);
         }
+        state.prefsDirty = false;
         showTracking(p);
         message("recipient", `Loaded live status for ${p.tracking}`);
-      });
+      }, "track-lookup");
     });
 
-    // 8. Recipient: Electronic Delivery Sign-Off
+    // Recipient: Electronic Delivery Sign-Off
     $("#signoff-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {
+        if (!state.selectedTracking) {
+          throw new Error("Look up a valid tracking number before signing.");
+        }
         const sigName = $("#signature-name").val().trim();
         if (!sigName) throw new Error("Please enter your full name to sign");
-        const targetId = state.selectedTracking || $("#track-id-display").text().trim();
+        const targetId = state.selectedTracking;
         const signedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
         const res = await request("/api/packages", json("PUT", {
@@ -768,17 +937,24 @@ const CampusEco = (() => {
 
         $("#signoff-form")[0].reset();
         message("recipient", `Delivery electronically signed by ${sigName}`);
-      });
+      }, "signoff");
     });
 
-    // 9. Recipient: Delivery Preferences (Surfaces failed writes!)
+    // Recipient: Delivery Preferences with dirty-edit protection
+    $("#preferences-form").on("input change", () => {
+      state.prefsDirty = true;
+    });
+
     $("#preferences-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {
+        if (!state.selectedTracking) {
+          throw new Error("Look up a valid tracking number before saving preferences.");
+        }
         const loc = $("#delivery-location option:selected").text().trim();
         const email = $("#recipient-email").val().trim();
         const handoffMode = $('input[name="handoff-mode"]:checked').val() || "Contactless Smart Locker";
-        const targetId = state.selectedTracking || $("#track-id-display").text().trim();
+        const targetId = state.selectedTracking;
 
         await request("/api/packages", json("PUT", {
           tracking: targetId,
@@ -787,16 +963,16 @@ const CampusEco = (() => {
           recipientEmail: email
         }));
 
+        state.prefsDirty = false;
         await refresh();
         $("#pref-message")
-          .removeClass("error")
+          .removeClass("error is-hidden")
           .text(`Saved for ${targetId}: ${handoffMode} at ${loc} (${email})`)
           .slideDown(200);
         message("recipient", `Preferences saved: ${handoffMode} at ${loc}`);
-      });
+      }, "save-prefs");
     });
 
-    // Backup polling fallback + periodic telemetry stream
     setInterval(() => {
       if (!state.sseConnected) refresh();
     }, 5000);

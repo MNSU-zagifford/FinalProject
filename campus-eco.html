@@ -7,109 +7,122 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 
 <header class="topbar">
   <div class="topbar-brand">
-    <div class="logo-icon">C</div>
+    <a href="index.html" class="logo-icon" aria-label="CampusEco Home">C</a>
     <div>
-      <h1>CampusEco</h1>
+      <a href="index.html" class="brand-name">CampusEco</a>
       <span>Eco-Transit Driver Portal</span>
     </div>
   </div>
   <div class="topbar-right">
-    <span class="live-dot"></span> ON DUTY
+    <span class="live-dot" aria-hidden="true"></span> ON DUTY
     <span id="live-clock">--:--:--</span>
   </div>
 </header>
 
-<nav class="navbar">
-  <a href="index.html">🏠 Home</a>
-  <a href="central-hub.html">🏭 Central Hub</a>
-  <a href="campus-eco.html" aria-current="page">🛺 Eco-Transit</a>
-  <a href="campus-endusers.html">📦 Package Tracking</a>
+<nav class="navbar" aria-label="Primary navigation">
+  <a href="index.html">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+    Home
+  </a>
+  <a href="central-hub.html">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21V9l6 4V9l6 4V4h6v17z"/></svg>
+    Central Hub
+  </a>
+  <a href="campus-eco.html" aria-current="page">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="17" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M4 17H2V9h11l4 4h4v4h-2"/></svg>
+    Eco-Transit
+  </a>
+  <a href="campus-endusers.html">
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>
+    Package Tracking
+  </a>
 </nav>
 
-<div class="page-wrapper">
+<main id="main-content" class="page-wrapper" tabindex="-1">
 
-  <div class="section-header" style="margin-bottom:0;">
+  <div class="section-header">
     <div>
-      <p class="page-title">Eco-Transit Driver Dashboard</p>
-      <p class="page-subtitle">Your vehicle telemetry, assigned deliveries, and route queue — updated live.</p>
+      <h1 class="page-title">Eco-Transit Driver Dashboard</h1>
+      <p class="page-subtitle">Vehicle telemetry, active delivery route queue, and live dispatch instructions.</p>
     </div>
-    <span class="sync-pill polling" id="sync-status-pill">🔄 Connecting…</span>
+    <span class="sync-pill polling" id="sync-status-pill" aria-live="polite">Connecting…</span>
   </div>
   <div id="sync-alert" class="sync-alert" role="alert"></div>
 
   <!-- COURIER RBAC AUTHENTICATION CARD -->
-  <section class="auth-card" id="staff-auth-card" data-portal-role="courier">
+  <section class="auth-card" id="staff-auth-card" data-portal-role="courier" aria-labelledby="driver-auth-title">
     <div class="auth-bar-row">
       <div>
-        <strong style="color:var(--primary-dark);">🔐 Eco-Transit Courier Session (RBAC Protected)</strong>
-        <div id="auth-session-status" style="font-size:0.82rem;color:var(--muted);">Sign in as an authorized courier to claim deliveries, advance milestones, and submit battery reports.</div>
+        <h2 class="auth-title" id="driver-auth-title">Eco-Transit Courier Session (RBAC Protected)</h2>
+        <p id="auth-session-status" class="auth-status-copy">Sign in required for courier actions (uses async scrypt + HS256 JWT + CSRF).</p>
       </div>
-      <div id="auth-actions-logged-in" style="display:none;align-items:center;gap:10px;">
+      <div id="auth-actions-logged-in" class="is-hidden is-flex">
         <span class="badge badge-delivered" id="auth-user-badge">COURIER</span>
         <button type="button" id="btn-staff-logout" class="btn btn-ghost btn-sm">Sign Out</button>
       </div>
     </div>
     <form id="staff-login-form" class="auth-inline-form">
+      <label class="sr-only" for="login-username">Courier Username</label>
       <input id="login-username" name="username" required placeholder="Username (e.g. ecocart_driver)" autocomplete="username">
+      <label class="sr-only" for="login-password">Courier Password</label>
       <input id="login-password" name="password" type="password" required placeholder="Password" autocomplete="current-password">
       <button type="submit" class="btn btn-primary btn-sm">Sign In</button>
-      <button type="button" id="btn-demo-signin" class="btn btn-gold btn-sm"
-        data-demo-user="ecocart_driver" data-demo-pass="EcoCart2026!">⚡ Demo Driver Sign-In</button>
+      <button type="button" id="btn-demo-signin" class="btn btn-gold btn-sm" data-demo-portal="courier">Demo Driver Sign-In</button>
     </form>
   </section>
 
-  <!-- LIVE HUB DISPATCH ADVISORY (Synced from Central Hub AngularJS Panel) -->
-  <div class="card" style="border-left:5px solid var(--primary);background:var(--primary-soft);">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+  <!-- LIVE HUB DISPATCH ADVISORY -->
+  <section class="card card-advisory" aria-labelledby="advisory-heading">
+    <div class="advisory-row">
       <div>
-        <strong style="color:var(--primary-dark);font-size:0.9rem;">📢 Live Hub Dispatch Advisory</strong>
-        <p id="driver-dispatch-note" style="font-size:0.92rem;color:var(--text);font-weight:600;margin-top:4px;">EcoCart 04 en route to Centennial Student Union with priority packages.</p>
+        <h2 class="advisory-title" id="advisory-heading">Live Hub Dispatch Advisory</h2>
+        <p id="driver-dispatch-note" class="advisory-note">EcoCart 04 en route to Centennial Student Union with priority packages.</p>
       </div>
       <span id="driver-dispatch-meta" class="badge badge-loaded">ACTIVE PRIORITY ROUTES</span>
     </div>
-  </div>
+  </section>
 
   <!-- KPI CARDS -->
-  <div class="kpi-grid">
+  <section class="kpi-grid" aria-label="Vehicle and route summary">
     <div class="kpi-card">
-      <div class="kpi-label">🛺 Assigned Vehicle</div>
-      <div class="kpi-value" id="assigned-vehicle" style="font-size:1.3rem;">EcoCart 04</div>
-      <div class="kpi-sub">Electric Campus Cart</div>
+      <div class="kpi-label">Assigned Vehicle</div>
+      <div class="kpi-value kpi-value--compact" id="assigned-vehicle">EcoCart 04</div>
+      <div class="kpi-sub">48V Electric Campus Cart</div>
     </div>
     <div class="kpi-card" id="battery-card">
-      <div class="kpi-label">🔋 Battery Level</div>
+      <div class="kpi-label">Battery Level</div>
       <div class="kpi-value" id="battery-display">82%</div>
       <div class="battery-bar-wrap">
-        <div class="battery-bar-track"><div class="battery-bar-fill" id="battery-bar" style="width:82%"></div></div>
+        <progress id="battery-meter" class="battery-meter" max="100" value="82" aria-label="EcoCart battery percentage"></progress>
         <div class="battery-pct" id="battery-status-text">Vehicle ready for delivery</div>
       </div>
     </div>
     <div class="kpi-card gold">
-      <div class="kpi-label">📦 Assigned Packages</div>
+      <div class="kpi-label">Assigned Packages</div>
       <div class="kpi-value" id="delivery-count">0</div>
-      <div class="kpi-sub">Packages in your queue</div>
+      <div class="kpi-sub">Packages in active queue</div>
     </div>
     <div class="kpi-card green">
-      <div class="kpi-label">📍 Speed</div>
+      <div class="kpi-label">Ground Speed</div>
       <div class="kpi-value" id="top-speed">9.2</div>
       <div class="kpi-sub" id="speed-sub">mph — walkway governed (12 mph max)</div>
     </div>
-  </div>
+  </section>
 
   <!-- DELIVERY ROUTE -->
-  <div class="card">
+  <section class="card" aria-labelledby="route-heading">
     <div class="section-header">
-      <h2><span class="card-icon">🗺️</span> Today's Delivery Route</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="toggle-route-options" class="btn btn-ghost btn-sm">⚙️ Route Options</button>
-        <button type="button" id="claim-delivery" class="btn btn-gold">⚡ Claim Next Delivery</button>
+      <h2 id="route-heading">Today's Delivery Route</h2>
+      <div class="is-flex">
+        <button type="button" id="toggle-route-options" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="route-options-panel">Route Options</button>
+        <button type="button" id="claim-delivery" class="btn btn-gold btn-sm">Claim Next Delivery</button>
       </div>
     </div>
 
-    <!-- JQUERY SLIDE-OUT OPTIONS PANEL (Task 2.2) -->
     <div id="route-options-panel" class="slide-panel">
       <div class="slide-panel-grid">
         <label class="checkbox-label">
@@ -118,7 +131,7 @@
         <label class="checkbox-label">
           <input type="checkbox" id="governor-check" checked> Enforce 12 mph Pedestrian Corridor Speed Governor
         </label>
-        <span style="font-size:0.8rem;color:var(--muted);">Zone Order: Ellis Hub → Library → CSU → Residence Halls</span>
+        <span class="slide-panel-zone">Zone Sequence: Ellis Hub → Library → CSU → Residence Halls → Trafton</span>
       </div>
     </div>
 
@@ -137,14 +150,14 @@
       </table>
     </div>
     <p id="crew-message" class="notice" role="status" aria-live="polite"></p>
-  </div>
+  </section>
 
   <!-- BATTERY REPORT -->
-  <div class="card">
-    <h2><span class="card-icon">🔋</span> Vehicle Battery Report</h2>
+  <section class="card" aria-labelledby="battery-report-heading">
+    <h2 id="battery-report-heading">Vehicle Battery &amp; Status Report</h2>
     <form id="battery-form">
-      <div class="form-grid">
-        <div class="form-group">
+      <div class="form-grid-hub">
+        <div class="form-group col-span-4">
           <label for="vehicle">Select Vehicle</label>
           <select id="vehicle" name="vehicle" required>
             <option value="">— Select —</option>
@@ -153,99 +166,177 @@
             <option value="cart11">EcoCart 11</option>
           </select>
         </div>
-        <div class="form-group">
+        <div class="form-group col-span-3">
           <label for="battery">Battery Level (%)</label>
           <input type="number" id="battery" name="battery" min="0" max="100" required placeholder="e.g. 75">
         </div>
-        <div class="form-group">
+        <div class="form-group col-span-3">
           <label for="vehicle-status">Vehicle Status</label>
           <select id="vehicle-status" name="vehicle-status" required>
             <option value="">— Select —</option>
             <option value="Available">Available</option>
             <option value="On Delivery">On Delivery</option>
             <option value="Charging">Charging</option>
-            <option value="Maintenance">Needs Maintenance</option>
+            <option value="Maintenance">Maintenance</option>
           </select>
         </div>
-        <div class="form-group" style="justify-content:flex-end;">
-          <label>&nbsp;</label>
-          <button type="submit" class="btn btn-primary">📤 Submit Report</button>
+        <div class="form-group col-span-2">
+          <button type="submit" class="btn btn-primary btn-full">Save Report</button>
         </div>
       </div>
     </form>
-  </div>
+  </section>
 
-  <!-- TELEMETRY -->
-  <div class="card">
+  <!-- LIVE GPS TELEMETRY & INTERACTIVE SVG CORRIDOR MAP -->
+  <section class="card" aria-labelledby="telemetry-heading">
     <div class="section-header">
-      <h2><span class="card-icon">📡</span> Live GPS Telemetry &amp; Campus Corridor Tracker</h2>
-      <span id="telemetry-updated" style="font-size:0.78rem;color:var(--muted);">Streaming from /api/telemetry…</span>
+      <h2 id="telemetry-heading">Live GPS Telemetry &amp; MNSU Corridor Map</h2>
+      <span id="telemetry-updated" class="telemetry-meta">Streaming from /api/telemetry…</span>
     </div>
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">📍 Latitude</div>
-        <div class="kpi-value" id="telemetry-lat" style="font-size:1.1rem;">44.147218°N</div>
+        <div class="kpi-label">Latitude</div>
+        <div class="kpi-value kpi-value--sm" id="telemetry-lat">44.147218°N</div>
         <div class="kpi-sub">MNSU Mankato Campus</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">📍 Longitude</div>
-        <div class="kpi-value" id="telemetry-lng" style="font-size:1.1rem;">93.998780°W</div>
+        <div class="kpi-label">Longitude</div>
+        <div class="kpi-value kpi-value--sm" id="telemetry-lng">93.998780°W</div>
         <div class="kpi-sub">Pedestrian Corridor</div>
       </div>
       <div class="kpi-card green">
-        <div class="kpi-label">🌿 CO₂ Saved</div>
+        <div class="kpi-label">CO₂ Saved</div>
         <div class="kpi-value" id="crew-co2">2.4</div>
-        <div class="kpi-sub">lbs vs diesel truck</div>
+        <div class="kpi-sub">lbs vs diesel delivery</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">🛣️ Range Left</div>
+        <div class="kpi-label">Range Left</div>
         <div class="kpi-value" id="telemetry-range">31</div>
         <div class="kpi-sub">miles on current charge</div>
       </div>
     </div>
 
-    <!-- ANIMATED TRANSIT CART CORRIDOR MAP (Task 2.2 + Task 3.2) -->
-    <div class="corridor-map">
+    <div class="corridor-map" role="region" aria-label="Interactive MNSU Campus Electric Cart Corridor Map">
       <div class="corridor-header">
-        <span><strong>Active Corridor Stop:</strong> <span id="telemetry-dest">Memorial Library Corridor</span></span>
-        <span>Live jQuery Marker Position</span>
+        <div>
+          <span class="corridor-eyebrow">Zero-Emission Pedestrian Corridor</span>
+          <div class="corridor-active-stop">
+            <strong>Active Route:</strong> <span id="telemetry-dest">Memorial Library Corridor</span>
+          </div>
+        </div>
+        <div class="corridor-legend">
+          <span class="legend-chip"><span class="legend-dot completed"></span>Cleared</span>
+          <span class="legend-chip"><span class="legend-dot active"></span>Live Cart</span>
+          <span class="legend-chip"><span class="legend-dot upcoming"></span>Queued</span>
+        </div>
       </div>
-      <div class="corridor-track">
-        <div class="cart-marker" id="cart-marker">🛺 EcoCart 04</div>
+
+      <div class="corridor-svg-frame">
+        <svg id="campus-corridor-svg" viewBox="0 0 880 300" class="corridor-svg" role="img" aria-labelledby="corridor-svg-title corridor-svg-desc">
+          <title id="corridor-svg-title">MNSU Mankato CampusEco Delivery Corridor</title>
+          <desc id="corridor-svg-desc">Interactive 5-stop campus delivery route from Ellis Ave Hub through Memorial Library, Centennial Student Union, Julia Sears Hall, to Trafton Science Center.</desc>
+          <defs>
+            <pattern id="campus-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E5DCF2" stroke-width="1"/>
+            </pattern>
+            <linearGradient id="route-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#15803D"/>
+              <stop offset="55%" stop-color="#512888"/>
+              <stop offset="100%" stop-color="#EAAA00"/>
+            </linearGradient>
+          </defs>
+
+          <rect width="880" height="300" rx="10" fill="#FAF8FD"/>
+          <rect width="880" height="300" rx="10" fill="url(#campus-grid)"/>
+          <path d="M 40 230 Q 260 250 470 155 T 840 90" fill="none" stroke="#ECE6F6" stroke-width="26" stroke-linecap="round"/>
+
+          <g class="campus-buildings" aria-hidden="true">
+            <rect x="64"  y="168" width="66" height="40" rx="6" class="bldg-footprint"/>
+            <rect x="235" y="135" width="76" height="44" rx="6" class="bldg-footprint"/>
+            <rect x="418" y="88"  width="84" height="48" rx="6" class="bldg-footprint"/>
+            <rect x="598" y="148" width="74" height="44" rx="6" class="bldg-footprint"/>
+            <rect x="750" y="182" width="76" height="44" rx="6" class="bldg-footprint"/>
+          </g>
+
+          <path id="corridor-base-path"
+                d="M 96 146 C 175 146, 200 118, 272 118 C 350 118, 380 74, 460 74 C 540 74, 565 130, 636 130 C 705 130, 730 164, 788 164"
+                fill="none" stroke="#DDD0EB" stroke-width="8" stroke-linecap="round"/>
+          <path id="corridor-progress-path"
+                d="M 96 146 C 175 146, 200 118, 272 118 C 350 118, 380 74, 460 74 C 540 74, 565 130, 636 130 C 705 130, 730 164, 788 164"
+                fill="none" stroke="url(#route-grad)" stroke-width="8" stroke-linecap="round"/>
+
+          <g class="corridor-node" data-stop-pct="8" data-stop-name="Ellis Ave Perimeter Hub"
+             data-stop-coords="44.149410°N, 93.995120°W" data-stop-code="HUB"
+             tabindex="0" role="button" aria-label="Ellis Ave Perimeter Hub, Staging Dock">
+            <circle cx="96" cy="146" r="14" class="node-ring"/>
+            <circle cx="96" cy="146" r="7" class="node-core"/>
+            <text x="96" y="122" text-anchor="middle" class="node-code">HUB</text>
+            <text x="96" y="232" text-anchor="middle" class="node-label">Ellis Ave Hub</text>
+          </g>
+
+          <g class="corridor-node" data-stop-pct="30" data-stop-name="Memorial Library Corridor"
+             data-stop-coords="44.147218°N, 93.998780°W" data-stop-code="ML"
+             tabindex="0" role="button" aria-label="Memorial Library Corridor">
+            <circle cx="272" cy="118" r="14" class="node-ring"/>
+            <circle cx="272" cy="118" r="7" class="node-core"/>
+            <text x="272" y="94" text-anchor="middle" class="node-code">ML</text>
+            <text x="272" y="202" text-anchor="middle" class="node-label">Memorial Library</text>
+          </g>
+
+          <g class="corridor-node" data-stop-pct="52" data-stop-name="Centennial Student Union"
+             data-stop-coords="44.146350°N, 94.000420°W" data-stop-code="CSU"
+             tabindex="0" role="button" aria-label="Centennial Student Union Locker Array A">
+            <circle cx="460" cy="74" r="14" class="node-ring"/>
+            <circle cx="460" cy="74" r="7" class="node-core"/>
+            <text x="460" y="50" text-anchor="middle" class="node-code">CSU</text>
+            <text x="460" y="158" text-anchor="middle" class="node-label">Student Union</text>
+          </g>
+
+          <g class="corridor-node" data-stop-pct="74" data-stop-name="Julia Sears Residence Hall"
+             data-stop-coords="44.145520°N, 94.002150°W" data-stop-code="JSR"
+             tabindex="0" role="button" aria-label="Julia Sears Residence Hall">
+            <circle cx="636" cy="130" r="14" class="node-ring"/>
+            <circle cx="636" cy="130" r="7" class="node-core"/>
+            <text x="636" y="106" text-anchor="middle" class="node-code">JSR</text>
+            <text x="636" y="214" text-anchor="middle" class="node-label">Julia Sears</text>
+          </g>
+
+          <g class="corridor-node" data-stop-pct="92" data-stop-name="Trafton Science Center"
+             data-stop-coords="44.144810°N, 93.997640°W" data-stop-code="TSC"
+             tabindex="0" role="button" aria-label="Trafton Science Center">
+            <circle cx="788" cy="164" r="14" class="node-ring"/>
+            <circle cx="788" cy="164" r="7" class="node-core"/>
+            <text x="788" y="140" text-anchor="middle" class="node-code">TSC</text>
+            <text x="788" y="248" text-anchor="middle" class="node-label">Trafton Science</text>
+          </g>
+
+          <g id="svg-cart-marker" transform="translate(272, 118)">
+            <circle cx="0" cy="0" r="22" class="cart-beacon"/>
+            <rect x="-46" y="-44" width="92" height="24" rx="12" class="cart-pill-bg"/>
+            <text id="svg-cart-label" x="0" y="-28" text-anchor="middle" class="cart-pill-text">EcoCart 04</text>
+            <circle cx="0" cy="0" r="11" class="cart-dot"/>
+            <circle cx="0" cy="0" r="4" fill="#EAAA00"/>
+          </g>
+        </svg>
       </div>
-      <div class="corridor-stops">
-        <span>Ellis Ave Hub</span>
-        <span>Memorial Library</span>
-        <span>Student Union</span>
-        <span>Julia Sears</span>
-        <span>Trafton Science</span>
+
+      <div class="corridor-inspector" id="corridor-inspector" aria-live="polite">
+        <span id="inspector-stop-title"><strong>Memorial Library Corridor</strong> (ML)</span>
+        <span id="inspector-stop-coords">44.147218°N, 93.998780°W • 12 mph walkway governed</span>
       </div>
     </div>
-  </div>
+  </section>
 
-</div>
+</main>
 
 <footer>
   <strong>MNSU CampusEco</strong> &nbsp;|&nbsp; Eco-Transit Crew Portal &nbsp;|&nbsp; CIS 483 / CIS 583
 </footer>
 
-<div id="toast-container"></div>
+<div id="toast-container" role="status" aria-live="polite"></div>
 
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="app.js"></script>
-<script>
-  function updateClock() {
-    document.getElementById('live-clock').textContent = new Date().toLocaleTimeString();
-  }
-  setInterval(updateClock, 1000); updateClock();
-
-  window.showToast = function(msg, type='success') {
-    const t = document.createElement('div');
-    t.className = 'toast ' + type;
-    t.textContent = (type==='success'?'✅ ':type==='error'?'❌ ':'⚠️ ') + msg;
-    document.getElementById('toast-container').appendChild(t);
-    setTimeout(() => t.remove(), 3500);
-  };
-</script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js" defer></script>
+<script src="shared-ui.js" defer></script>
+<script src="app.js" defer></script>
 </body>
 </html>

@@ -86,23 +86,31 @@ FinalProject/
 ├── central-hub.html        # Central Hub operator view & dispatch
 ├── campus-eco.html         # Eco-Transit driver route & vehicle portal
 ├── campus-endusers.html    # Student/staff package tracking & preferences
-├── style.css               # Central stylesheet (Grid, Flexbox, responsive)
-├── app.js                  # Client application, models, DOM events & AJAX engine
-├── live-dispatch.js        # AngularJS controller for two-way dispatch data binding
-├── server.js               # Node.js server runtime, SSE, RBAC, REST API & telemetry
-├── package.json            # Node.js manifest (`npm start`, `npm test`, `npm run check`)
+├── style.css               # WCAG 2.1 AA stylesheet (Grid, Flexbox, SVG corridor, mobile)
+├── app.js                  # Client application, models, SSE client & CSRF requests
+├── shared-ui.js            # CSP-clean clock, toast notifications & ARIA stepper
+├── home-health.js          # Live /api/health telemetry & audit verification probe
+├── live-dispatch.js        # AngularJS (ng-csp) controller for courier broadcast
+├── server.js               # Node.js runtime, SSE + WebSocket, RBAC, CSRF & REST API
+├── package.json            # Node.js manifest (`npm start`, `npm test`, `npm run bench`)
 ├── lib/
-│   ├── auth.js             # scrypt password hashing & HMAC-SHA256 token verification
+│   ├── auth.js             # Async scrypt hashing & strict HS256 JWT + jti revocation
+│   ├── audit-chain.js      # Canonical SHA-256 tamper-evident audit chain & verifier
+│   ├── middleware.js       # CSP, CORS allowlist, double-submit CSRF & rate limiting
 │   └── storage.js          # Atomic file-backed persistence for all system entities
 ├── tests/
-│   └── integration.test.js # Automated Node.js integration & RBAC security test suite
+│   ├── integration.test.js # Core end-to-end functional & RBAC test suite
+│   └── security-hardening.test.js # Adversarial JWT/CSRF/XSS/tamper/rate-limit tests
+├── cis583-appendix/
+│   ├── CIS583_TECHNICAL_APPENDIX.md # Graduate security proofs & transport analysis
+│   └── benchmark/          # Empirical REST Polling vs SSE vs WebSockets benchmark
 ├── database/
 │   ├── packages.json       # Package seed/mirror storage
-│   └── schema.sql          # MySQL/MariaDB normalized relational database schema
+│   └── schema.sql          # MySQL/MariaDB InnoDB hash-chained relational schema
 └── api/
-    ├── db.php              # Secure PHP PDO database connection
-    ├── auth.php            # PHP user authentication & PASSWORD_BCRYPT hashing
-    ├── packages.php        # PHP REST endpoint for package CRUD & e-signatures
+    ├── db.php              # Hardened PHP PDO connection & JWT issuer helper
+    ├── auth.php            # PHP user authentication, HS256 JWT & bcrypt cost-12
+    ├── packages.php        # PHP REST endpoint (PDO FOR UPDATE transactions & e-sign)
     └── vehicles.php        # PHP REST endpoint for vehicle battery & state
 ```
  
@@ -114,7 +122,8 @@ FinalProject/
 Requires only standard Node.js (no extra npm packages needed):
 ```bash
 cd FinalProject
-npm test    # Run integration & RBAC test suite
+npm test    # Run all 16 functional & CIS 583 security tests
+npm run bench # Run Polling vs SSE vs WebSockets latency benchmark
 npm start   # Start server at http://localhost:3000
 ```
 **Demo Staff Credentials (RBAC):**

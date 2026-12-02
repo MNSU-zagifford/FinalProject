@@ -1,5 +1,5 @@
 // ========================================================
-// CIS 483 - MNSU CampusEco
+// CIS 483 / CIS 583 - MNSU CampusEco
 // Phase 3: Task 3.3 - AngularJS Two-Way Data Binding & Live Fleet Broadcast
 // Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
@@ -18,20 +18,26 @@ angular.module("campusEcoLive", [])
       "Afternoon priority packages staged at Ellis Avenue Logistics Hub."
     ];
 
-    // Hydrate saved dispatch note & filter from backend on load
+    function syncFromServerDispatch(d) {
+      if (!d) return;
+      $scope.$applyAsync(function () {
+        if (typeof d.note === "string") $scope.note = d.note;
+        if (d.view === "all" || d.view === "active") $scope.view = d.view;
+      });
+    }
+
     if (window.location.protocol.startsWith("http")) {
-      fetch("/api/dispatch")
+      fetch("/api/dispatch", { credentials: "same-origin" })
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
-          if (data && data.dispatch) {
-            $scope.$applyAsync(function () {
-              $scope.note = data.dispatch.note || $scope.note;
-              $scope.view = data.dispatch.view || $scope.view;
-            });
-          }
+          if (data && data.dispatch) syncFromServerDispatch(data.dispatch);
         })
         .catch(() => {});
     }
+
+    window.addEventListener("campuseco:dispatch", function (evt) {
+      syncFromServerDispatch(evt.detail);
+    });
 
     $scope.applyPreset = function (text) {
       $scope.note = text;
@@ -45,9 +51,14 @@ angular.module("campusEcoLive", [])
       $scope.note = "";
     };
 
-    // Publish two-way bound dispatch memo to server & SSE driver feed
     $scope.publishDispatch = async function () {
       if (!window.CampusEco) return;
+      if (!window.location.protocol.startsWith("http")) {
+        $scope.$applyAsync(function () {
+          $scope.publishStatus = "Offline preview mode: start node server.js to broadcast live.";
+        });
+        return;
+      }
       try {
         await window.CampusEco.request("/api/dispatch", {
           method: "POST",
@@ -55,12 +66,12 @@ angular.module("campusEcoLive", [])
         });
         await window.CampusEco.refresh();
         $scope.$applyAsync(function () {
-          $scope.publishStatus = "✅ Broadcast sent to Eco-Transit Crew at " + new Date().toLocaleTimeString();
+          $scope.publishStatus = "Broadcast sent live to Eco-Transit Crew at " + new Date().toLocaleTimeString();
         });
         if (window.showToast) window.showToast("Dispatch broadcast pushed live to drivers", "success");
       } catch (err) {
         $scope.$applyAsync(function () {
-          $scope.publishStatus = "❌ " + err.message;
+          $scope.publishStatus = "Error: " + err.message;
         });
         if (window.showToast) window.showToast(err.message, "error");
       }

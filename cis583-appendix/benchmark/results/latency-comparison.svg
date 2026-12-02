@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280">
+  <rect width="760" height="280" rx="12" fill="#FAF8FD" stroke="#DDD0EB"/>
+  <text x="24" y="34" font-family="Arial, sans-serif" font-size="16" font-weight="800" fill="#35165F">Propagation Latency Comparison at N = 100 Concurrent Clients (Lower is Faster)</text>
+  <text x="24" y="52" font-family="Arial, sans-serif" font-size="12" fill="#524865">Solid bar = median (p50) | Shaded extension = 99th percentile tail (p99)</text>
+  
+      <text x="168" y="88" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1E1535">polling-1000ms</text>
+      <rect x="180" y="72" width="510.0" height="22" rx="4" fill="#B45309" opacity="0.28"/>
+      <rect x="180" y="72" width="208.1" height="22" rx="4" fill="#B45309"/>
+      <text x="698" y="87" font-family="Arial, sans-serif" font-size="12" fill="#1E1535">p50=665.29ms | p99=1630.33ms</text>
+    
+      <text x="168" y="134" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1E1535">polling-500ms</text>
+      <rect x="180" y="118" width="215.6" height="22" rx="4" fill="#EAAA00" opacity="0.28"/>
+      <rect x="180" y="118" width="87.0" height="22" rx="4" fill="#EAAA00"/>
+      <text x="403.64879502922724" y="133" font-family="Arial, sans-serif" font-size="12" fill="#1E1535">p50=278.21ms | p99=689.37ms</text>
+    
+      <text x="168" y="180" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1E1535">sse</text>
+      <rect x="180" y="164" width="6.0" height="22" rx="4" fill="#512888" opacity="0.28"/>
+      <rect x="180" y="164" width="4.0" height="22" rx="4" fill="#512888"/>
+      <text x="194" y="179" font-family="Arial, sans-serif" font-size="12" fill="#1E1535">p50=12.5ms | p99=17.66ms</text>
+    
+      <text x="168" y="226" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1E1535">websocket</text>
+      <rect x="180" y="210" width="6.0" height="22" rx="4" fill="#15803D" opacity="0.28"/>
+      <rect x="180" y="210" width="4.0" height="22" rx="4" fill="#15803D"/>
+      <text x="194" y="225" font-family="Arial, sans-serif" font-size="12" fill="#1E1535">p50=6.92ms | p99=11.36ms</text>
+    
+</svg>
