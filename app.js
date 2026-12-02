@@ -376,6 +376,14 @@ const CampusEco = (() => {
       .then(fn)
       .catch(e => {
         message(area, e.message, true);
+        if (/authentication required|sign in/i.test(e.message || "")) {
+          const authCard = document.getElementById("staff-auth-card");
+          if (authCard) {
+            authCard.scrollIntoView({ behavior: "smooth", block: "center" });
+            const demoBtn = document.getElementById("btn-demo-signin");
+            if (demoBtn) demoBtn.focus({ preventScroll: true });
+          }
+        }
       })
       .finally(() => {
         if (lockKey) inFlightOps.delete(lockKey);
@@ -668,12 +676,14 @@ const CampusEco = (() => {
     // Blob-based Authenticated CSV Manifest Download (zero URL query token leak)
     $("#btn-export-csv").on("click", () => {
       safe("hub", async () => {
-        if (!state.authToken) {
+        if (!state.authUser && !state.authToken) {
           throw new Error("Please sign in as Hub Operator before exporting manifest CSV");
         }
+        const headers = {};
+        if (state.authToken) headers.Authorization = `Bearer ${state.authToken}`;
         const res = await fetch("/api/packages/export.csv", {
           credentials: "same-origin",
-          headers: { Authorization: `Bearer ${state.authToken}` }
+          headers
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -687,7 +697,7 @@ const CampusEco = (() => {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         message("hub", "Downloaded campuseco-manifest.csv");
       }, "export-csv");
     });
