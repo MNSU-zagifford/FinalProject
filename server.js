@@ -34,9 +34,18 @@ const CORRIDOR_WAYPOINTS = [
   { stop: "Ellis Ave Perimeter Hub", lat: 44.149410, lng: -93.995120, pct: 8 },
   { stop: "Memorial Library Corridor", lat: 44.147218, lng: -93.998780, pct: 30 },
   { stop: "Centennial Student Union", lat: 44.146350, lng: -94.000420, pct: 52 },
-  { stop: "Julia Sears Residence Hall", lat: 44.145520, lng: -94.002150, pct: 76 },
-  { stop: "Trafton Science Center", lat: 44.144810, lng: -93.997640, pct: 94 }
+  { stop: "Julia Sears Residence Hall", lat: 44.145520, lng: -94.002150, pct: 74 },
+  { stop: "Trafton Science Center", lat: 44.144810, lng: -93.997640, pct: 92 }
 ];
+
+function resolveDestinationWaypoint(destination = "") {
+  const d = String(destination).toLowerCase();
+  if (d.includes("trafton") || d.includes("armstrong") || d.includes("wissink")) return CORRIDOR_WAYPOINTS[4];
+  if (d.includes("julia") || d.includes("preska") || d.includes("crawford") || d.includes("mcelroy") || d.includes("residence")) return CORRIDOR_WAYPOINTS[3];
+  if (d.includes("union") || d.includes("csu") || d.includes("locker")) return CORRIDOR_WAYPOINTS[2];
+  if (d.includes("library") || d.includes("memorial")) return CORRIDOR_WAYPOINTS[1];
+  return CORRIDOR_WAYPOINTS[0];
+}
 
 function createAppServer(options = {}) {
   const publicDir = options.publicDir || __dirname;
@@ -45,7 +54,7 @@ function createAppServer(options = {}) {
   const store = createStore(dataDir);
   const sseClients = new Set();
   const startedAt = Date.now();
-  let waypointIdx = 1;
+  let currentCorridorPct = 30;
 
   function applySecurityHeaders(res, isApi = true) {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -123,7 +132,8 @@ function createAppServer(options = {}) {
       serverTime: new Date().toISOString(),
       packages: s.packages,
       vehicles: s.vehicles,
-      events: s.events
+      events: s.events,
+      dispatch: s.dispatch
     };
   }
 
@@ -372,11 +382,18 @@ function createAppServer(options = {}) {
             actorName = staff.username;
           }
 
+          const prevStatus = pkg.status;
           if (update.status !== undefined) {
             if (!VALID_STATUSES.includes(update.status)) {
               return sendJson(res, 400, { error: `Invalid status "${update.status}"` });
             }
             pkg.status = update.status;
+            if (["Loaded", "En Route", "Delivered"].includes(update.status)) {
+              pkg.assignedVehicle = s.vehicles[0]?.name || "EcoCart 04";
+            }
+            if (update.status === "Delivered" && prevStatus !== "Delivered" && s.vehicles[0] && s.vehicles[0].battery > 10) {
+              s.vehicles[0].battery -= 1;
+            }
           }
           if (update.destination !== undefined) {
             const dest = String(update.destination).trim();
@@ -483,17 +500,74 @@ function createAppServer(options = {}) {
         }
       }
 
-      // --- Telemetry Stream ---
+      // --- Courier Dispatch Broadcast (AngularJS <-> Driver Sync) ---
+      if (pathname === "/api/dispatch") {
+        const s = store.getState();
+        if (req.method === "GET") {
+          return sendJson(res, 200, { status: "success", dispatch: s.dispatch });
+        }
+        if (req.method === "POST" || req.method === "PUT") {
+          const actor = requireRole(req, res, reqUrl, ["operator"]);
+          if (!actor) return;
+          const body = await readJsonBody(req);
+          const note = String(body.note || "").trim().slice(0, 120);
+          const view = body.view === "all" ? "all" : "active";
+          s.dispatch = {
+            note: note || "No active hub advisory.",
+            view,
+            updatedBy: actor.username,
+            updatedAt: new Date().toISOString()
+          };
+          s.version = (s.version || 1) + 1;
+          store.recordEvent("Status", "Dispatch", `${actor.username}: Broadcast "${s.dispatch.note}"`);
+          store.save();
+          broadcastStateUpdate();
+          return sendJson(res, 200, { status: "success", dispatch: s.dispatch });
+        }
+      }
+
+      // --- Telemetry Stream (Driven by Real Package State) ---
       if (pathname === "/api/telemetry" && req.method === "GET") {
         const s = store.getState();
         const activeCart = s.vehicles[0];
-        waypointIdx = (waypointIdx + 1) % CORRIDOR_WAYPOINTS.length;
-        const wp = CORRIDOR_WAYPOINTS[waypointIdx];
-        activeCart.latitude = wp.lat + (Math.random() - 0.5) * 0.00018;
-        activeCart.longitude = wp.lng + (Math.random() - 0.5) * 0.00018;
-        activeCart.speedMph = activeCart.status === "Charging" || activeCart.status === "Maintenance"
-          ? 0.0
-          : Number((Math.random() * 2.8 + 8.0).toFixed(1));
+        const enRoutePkg =
+          s.packages.find(p => p.status === "En Route" && p.priority === "Urgent") ||
+          s.packages.find(p => p.status === "En Route");
+        const loadedPkg = s.packages.find(p => p.status === "Loaded");
+
+        const isCartOffline = activeCart.status === "Charging" || activeCart.status === "Maintenance";
+        let targetWp = CORRIDOR_WAYPOINTS[0];
+        let activeTracking = null;
+        let activeDestination = "Ellis Ave Perimeter Hub (Staged)";
+
+        if (!isCartOffline && enRoutePkg) {
+          targetWp = resolveDestinationWaypoint(enRoutePkg.destination);
+          activeTracking = enRoutePkg.tracking;
+          activeDestination = `${enRoutePkg.tracking} → ${enRoutePkg.destination}`;
+          // Advance corridor marker smoothly toward actual destination
+          if (Math.abs(targetWp.pct - currentCorridorPct) <= 12) {
+            currentCorridorPct = targetWp.pct;
+          } else {
+            currentCorridorPct += currentCorridorPct < targetWp.pct ? 10 : -10;
+          }
+          const t = (currentCorridorPct - CORRIDOR_WAYPOINTS[0].pct) / (targetWp.pct - CORRIDOR_WAYPOINTS[0].pct || 1);
+          const clampedT = Math.max(0, Math.min(1, t));
+          activeCart.latitude = CORRIDOR_WAYPOINTS[0].lat + (targetWp.lat - CORRIDOR_WAYPOINTS[0].lat) * clampedT;
+          activeCart.longitude = CORRIDOR_WAYPOINTS[0].lng + (targetWp.lng - CORRIDOR_WAYPOINTS[0].lng) * clampedT;
+          activeCart.speedMph = Number((Math.random() * 2.2 + 8.6).toFixed(1));
+        } else {
+          // Staged/Idle at Hub or Charging Dock
+          currentCorridorPct = CORRIDOR_WAYPOINTS[0].pct;
+          activeCart.latitude = CORRIDOR_WAYPOINTS[0].lat;
+          activeCart.longitude = CORRIDOR_WAYPOINTS[0].lng;
+          activeCart.speedMph = 0.0;
+          if (isCartOffline) {
+            activeDestination = `Ellis Ave Dock (${activeCart.status})`;
+          } else if (loadedPkg) {
+            activeTracking = loadedPkg.tracking;
+            activeDestination = `Staging ${loadedPkg.tracking} at Ellis Hub (Advance to En Route to depart)`;
+          }
+        }
 
         const rangeMiles = Math.max(0, Math.round((activeCart.battery / 100) * 38));
         return sendJson(res, 200, {
@@ -502,6 +576,7 @@ function createAppServer(options = {}) {
           battery: `${activeCart.battery}%`,
           batteryPct: activeCart.battery,
           status: activeCart.status,
+          activeTracking,
           gps: {
             lat: activeCart.latitude.toFixed(6),
             lng: activeCart.longitude.toFixed(6)
@@ -509,8 +584,8 @@ function createAppServer(options = {}) {
           speed: `${activeCart.speedMph.toFixed(1)} mph`,
           speedMph: activeCart.speedMph,
           rangeMiles,
-          destination: wp.stop,
-          progressPct: wp.pct
+          destination: activeDestination,
+          progressPct: currentCorridorPct
         });
       }
 

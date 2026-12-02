@@ -218,11 +218,14 @@ const CampusEco = (() => {
     state.packages = data.packages;
     if (Array.isArray(data.vehicles) && data.vehicles.length) state.vehicles = data.vehicles;
     if (Array.isArray(data.events) && data.events.length) state.events = data.events;
+    if (data.dispatch) state.dispatch = data.dispatch;
     syncStorage();
     renderHub();
     renderCrew();
+    renderDispatchAdvisory();
     updateLiveTrackingIfActive();
     renderEcoImpact();
+    pollTelemetry();
   }
 
   async function refresh() {
@@ -389,7 +392,9 @@ const CampusEco = (() => {
       p.status !== "Delivered" && (!urgentOnly || p.priority === "Urgent")
     );
     $("#delivery-count, #driver-deliveries-count").text(state.packages.filter(p => p.status !== "Delivered").length);
-    $("#crew-co2").text((state.packages.length * 0.48).toFixed(1));
+    const transitOrDone = state.packages.filter(p => p.status === "En Route" || p.status === "Delivered");
+    const co2Lbs = transitOrDone.reduce((sum, p) => sum + (p.status === "Delivered" ? 0.65 : 0.30) + ((Number(p.weight) || 1) * 0.04), 0);
+    $("#crew-co2").text(co2Lbs.toFixed(1));
 
     if (activeList.length === 0) {
       tableBody.html('<tr><td colspan="5" class="empty-state">All matching deliveries completed for today</td></tr>');
@@ -406,6 +411,14 @@ const CampusEco = (() => {
     }
   }
 
+  function renderDispatchAdvisory() {
+    if (!$("#driver-dispatch-note").length || !state.dispatch) return;
+    $("#driver-dispatch-note").text(state.dispatch.note || "No active hub advisory.");
+    $("#driver-dispatch-meta").text(
+      state.dispatch.view === "all" ? "ALL DELIVERY ZONES" : "ACTIVE PRIORITY ROUTES"
+    );
+  }
+
   // ------------------------------------------------------
   // 3. Package Tracking & Recipient Sign-Off View
   // ------------------------------------------------------
@@ -414,6 +427,10 @@ const CampusEco = (() => {
     $("#not-found-banner").hide();
     $("#track-id-display").text(p.tracking);
     $("#track-dest-display").text(p.destination);
+    if ($("#track-vehicle-display").length) {
+      const assigned = p.assignedVehicle || (p.status === "Received" ? "Awaiting Hub Staging" : (state.vehicles[0]?.name || "EcoCart 04"));
+      $("#track-vehicle-display").text(assigned);
+    }
     if (window.updateTrackingSteps) updateTrackingSteps(p.status);
 
     if (p.signedBy) {
@@ -442,10 +459,13 @@ const CampusEco = (() => {
 
   function renderEcoImpact() {
     if (!$("#eco-deliveries").length) return;
-    const count = state.packages.length;
-    $("#eco-deliveries").text(count);
-    $("#eco-co2").text((count * 0.48).toFixed(1));
-    $("#eco-miles").text((count * 0.65).toFixed(1));
+    const completed = state.packages.filter(p => p.status === "Delivered");
+    const activeTransit = state.packages.filter(p => p.status === "En Route" || p.status === "Loaded");
+    const co2 = completed.reduce((s, p) => s + 0.65 + (Number(p.weight) || 1) * 0.04, 0) + activeTransit.length * 0.25;
+    const miles = completed.length * 0.8 + activeTransit.length * 0.35;
+    $("#eco-deliveries").text(completed.length);
+    $("#eco-co2").text(co2.toFixed(1));
+    $("#eco-miles").text(miles.toFixed(1));
   }
 
   function generateUniqueTracking() {
@@ -746,5 +766,7 @@ const CampusEco = (() => {
     $(init);
   }
 
-  return { state, refresh, request, renderHub, renderCrew, showTracking };
+  const api = { state, refresh, request, renderHub, renderCrew, showTracking };
+  window.CampusEco = api;
+  return api;
 })();

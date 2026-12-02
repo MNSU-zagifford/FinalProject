@@ -206,7 +206,10 @@
         <option value="active">Active Priority Routes</option>
       </select>
     </div>
-    <p style="margin-top:8px;font-size:0.82rem;color:rgba(255,255,255,0.6);" ng-bind="view === 'active' ? '🔴 Filtered: Active Priority Routes Only' : '🟢 Showing: All Campus Delivery Zones'"></p>
+    <div style="margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-gold btn-sm" id="btn-broadcast-dispatch" ng-click="publishDispatch()">📢 Broadcast Live to Drivers</button>
+      <span style="font-size:0.82rem;color:rgba(255,255,255,0.8);" ng-bind="publishStatus || (view === 'active' ? '🔴 Filtered: Active Priority Routes Only' : '🟢 Showing: All Campus Delivery Zones')"></span>
+    </div>
   </div>
 
 </div>

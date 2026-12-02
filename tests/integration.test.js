@@ -158,6 +158,33 @@ test("MNSU CampusEco Production Suite", async t => {
     });
     assert.equal(batRes.status, 200);
 
+    // 3b. Moving PROD-2026 to En Route drives real /api/telemetry destination & speed
+    const enRouteRes = await fetch(`${baseUrl}/api/packages`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${courierToken}`
+      },
+      body: JSON.stringify({ tracking: "PROD-2026", status: "En Route" })
+    });
+    assert.equal(enRouteRes.status, 200);
+
+    const tel = await (await fetch(`${baseUrl}/api/telemetry`)).json();
+    assert.equal(tel.activeTracking, "PROD-2026");
+    assert(tel.destination.includes("Trafton Science Center"));
+    assert(tel.speedMph > 0);
+
+    // 3c. Operator broadcasts dispatch memo via AngularJS backend route
+    const dispRes = await fetch(`${baseUrl}/api/dispatch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${operatorToken}`
+      },
+      body: JSON.stringify({ note: "Proceed to Trafton Science loading dock", view: "active" })
+    });
+    assert.equal(dispRes.status, 200);
+
     // 4. Recipient updates preferences and signs electronically without staff login
     const prefRes = await fetch(`${baseUrl}/api/packages`, {
       method: "PUT",
@@ -190,7 +217,7 @@ test("MNSU CampusEco Production Suite", async t => {
     assert(csvText.includes("PROD-2026"));
     assert(csvText.includes("Pratik Niroula"));
 
-    // 6. Server restart preserves packages, vehicle battery reports, and audit events
+    // 6. Server restart preserves packages, vehicle battery reports, dispatch, and audit events
     for (const c of server.sseClients) { try { c.end(); } catch (e) {} }
     await new Promise(resolve => server.close(resolve));
     ({ server, baseUrl } = await startTempServer(dataDir));
@@ -199,7 +226,8 @@ test("MNSU CampusEco Production Suite", async t => {
     const persistedPkg = stateAfterRestart.packages.find(p => p.tracking === "PROD-2026");
     assert(persistedPkg, "PROD-2026 must persist across server restarts");
     assert.equal(persistedPkg.signedBy, "Pratik Niroula");
-    assert.equal(stateAfterRestart.vehicles[0].battery, 67);
+    assert.equal(stateAfterRestart.vehicles[0].battery, 66);
+    assert.equal(stateAfterRestart.dispatch.note, "Proceed to Trafton Science loading dock");
     assert(stateAfterRestart.events.some(e => e.tracking === "PROD-2026"), "Audit events must persist");
 
     // 7. Operator deletes PROD-2026 cleanly
