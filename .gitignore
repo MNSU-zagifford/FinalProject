@@ -5,3 +5,4 @@
 database/.secret
 database/store.json
 database/*.tmp.*
+database/*.sqlite*

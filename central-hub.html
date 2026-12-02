@@ -187,6 +187,33 @@
     </div>
   </section>
 
+  <!-- LIVE SQL RELATIONAL ANALYTICS (v_zone_workload & v_fleet_utilization) -->
+  <section class="card" aria-labelledby="sql-analytics-heading">
+    <div class="section-header">
+      <h2 id="sql-analytics-heading">Live SQL Zone &amp; Locker Workload (v_zone_workload)</h2>
+      <span class="badge badge-delivered" id="sql-engine-badge">SQLite WAL + Foreign Keys</span>
+    </div>
+    <p class="helper-copy">Aggregated via SQL LEFT JOIN, GROUP BY, and CASE WHEN across campus_zones, packages, and delivery_events.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Zone Code</th>
+            <th>Campus Stop</th>
+            <th>Locker Cap</th>
+            <th>Total Parcels</th>
+            <th>Open Queue</th>
+            <th>Urgent Open</th>
+            <th>Total Weight</th>
+          </tr>
+        </thead>
+        <tbody id="sql-zone-rows">
+          <tr><td colspan="7" class="empty-state">Loading live SQL zone analytics…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- EVENTS FEED -->
   <section class="card" aria-labelledby="events-heading">
     <h2 id="events-heading">Live Audit Delivery Events</h2>

@@ -1,7 +1,7 @@
 <?php
 // ========================================================
-// CIS 483 / 583 - MNSU CampusEco
-// Phase 3: Task 3.4 - Vehicle Status & Battery API Endpoint
+// CIS 483 / CIS 583 - MNSU CampusEco
+// Phase 3: Task 3.4 - Hardened Vehicle Status & Battery API Endpoint
 // Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
 
@@ -14,25 +14,27 @@ if ($method === 'OPTIONS') {
     exit();
 }
 
-// Fallback if MySQL is offline
 if (!$pdo) {
-    echo json_encode([
-        'status' => 'mock',
-        'vehicle' => ['cart_code' => 'cart04', 'name' => 'EcoCart 04', 'battery' => 82, 'status' => 'On Delivery']
-    ]);
+    http_response_code(503);
+    echo json_encode(['error' => 'Relational database unavailable. Failing closed.']);
     exit();
 }
 
-// 1. GET: Fetch fleet vehicle(s)
+// 1. GET: Fetch fleet vehicles with live telemetry fields
 if ($method === 'GET') {
-    $stmt = $pdo->query('SELECT cart_code, name, battery_level AS battery, status FROM vehicles ORDER BY id ASC');
+    $stmt = $pdo->query(
+        'SELECT cart_code AS id, cart_code, name, battery_level AS battery, status,
+                latitude, longitude, speed_mph AS speedMph
+         FROM vehicles ORDER BY id ASC'
+    );
     $rows = $stmt->fetchAll();
     echo json_encode(['status' => 'success', 'vehicle' => $rows[0] ?? null, 'vehicles' => $rows]);
     exit();
 }
 
-// 2. PUT: Update specified vehicle battery and status with bounds validation
+// 2. PUT: Update specified vehicle battery and status (Courier/Operator RBAC + Audit Event)
 if ($method === 'PUT') {
+    $staff = campuseco_require_role($pdo, ['operator', 'courier']);
     $data = json_decode(file_get_contents('php://input'), true);
     if (!is_array($data)) {
         http_response_code(400);
@@ -40,11 +42,16 @@ if ($method === 'PUT') {
         exit();
     }
 
-    $cartCode = trim((string)($data['cart_code'] ?? 'cart04'));
-    $battery = isset($data['battery']) ? intval($data['battery']) : null;
-    $status = trim((string)($data['status'] ?? 'Available'));
+    $cartCode = trim((string)($data['id'] ?? $data['cart_code'] ?? ''));
+    $battery = isset($data['battery']) && is_numeric($data['battery']) ? intval($data['battery']) : null;
+    $status = trim((string)($data['status'] ?? ''));
     $allowedStatuses = ['Available', 'On Delivery', 'Charging', 'Maintenance'];
 
+    if ($cartCode === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Vehicle identifier (id or cart_code) is required.']);
+        exit();
+    }
     if ($battery === null || $battery < 0 || $battery > 100) {
         http_response_code(400);
         echo json_encode(['error' => 'Battery level must be between 0 and 100.']);
@@ -56,20 +63,43 @@ if ($method === 'PUT') {
         exit();
     }
 
-    $stmt = $pdo->prepare('UPDATE vehicles SET battery_level = :battery, status = :status WHERE cart_code = :code');
-    $stmt->execute([
-        ':battery' => $battery,
-        ':status'  => $status,
-        ':code'    => $cartCode
-    ]);
+    try {
+        $pdo->beginTransaction();
+        $find = $pdo->prepare('SELECT id, name FROM vehicles WHERE cart_code = :code FOR UPDATE');
+        $find->execute([':code' => $cartCode]);
+        $vehicle = $find->fetch();
+        if (!$vehicle) {
+            $pdo->rollBack();
+            http_response_code(404);
+            echo json_encode(['error' => 'Vehicle cart_code not found.']);
+            exit();
+        }
 
-    if ($stmt->rowCount() === 0) {
-        http_response_code(404);
-        echo json_encode(['error' => 'Vehicle cart_code not found.']);
-        exit();
+        $stmt = $pdo->prepare('UPDATE vehicles SET battery_level = :battery, status = :status WHERE id = :id');
+        $stmt->execute([
+            ':battery' => $battery,
+            ':status'  => $status,
+            ':id'      => $vehicle['id']
+        ]);
+
+        campuseco_append_audit(
+            $pdo,
+            null,
+            $vehicle['name'],
+            $staff['username'],
+            'Battery',
+            "{$vehicle['name']} reported {$battery}% ({$status})"
+        );
+        $pdo->commit();
+
+        echo json_encode(['status' => 'success', 'message' => 'Vehicle updated']);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        http_response_code(500);
+        echo json_encode(['error' => 'Vehicle update transaction failed.']);
     }
-
-    echo json_encode(['status' => 'success', 'message' => 'Vehicle updated']);
     exit();
 }
 

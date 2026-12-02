@@ -7,9 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/integration.test.js tests/security-hardening.test.js",
+    "test": "node --test tests/integration.test.js tests/security-hardening.test.js tests/sql-database.test.js",
     "bench": "node cis583-appendix/benchmark/bench-transports.js",
-    "check": "node --check server.js && node --check app.js && node --check live-dispatch.js && node --check shared-ui.js && node --check home-health.js && node --check lib/auth.js && node --check lib/storage.js && node --check lib/middleware.js && node --check lib/audit-chain.js"
+    "check": "node --check server.js && node --check app.js && node --check live-dispatch.js && node --check shared-ui.js && node --check home-health.js && node --check lib/auth.js && node --check lib/storage.js && node --check lib/sql-store.js && node --check lib/middleware.js && node --check lib/audit-chain.js"
   },
   "keywords": [
     "mnsu",

@@ -41,7 +41,7 @@ test("MNSU CampusEco Production Suite", async t => {
 
     const health = await res.json();
     assert.equal(health.status, "ok");
-    assert.equal(health.storage, "atomic-json-store");
+    assert.ok(["sqlite-wal-acid", "atomic-json-store"].includes(health.storage));
     assert.equal(health.packages, 5);
   });
 

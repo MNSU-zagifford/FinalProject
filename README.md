@@ -68,13 +68,13 @@ The application serves three distinct user categories through dedicated, respons
 * **Local Storage Persistence:** Browser `localStorage` fallback supporting standalone offline preview while deferring to `/api/state` when connected to the live server.
  
 ### Phase 3: Server Backends, Live Endpoints, Databases & Frameworks
-* **Node.js Production Server (`server.js`, `lib/auth.js`, `lib/storage.js`):** Zero-dependency Node.js server hosting static files, REST endpoints (`/api/state`, `/api/packages`, `/api/vehicles`, `/api/telemetry`, `/api/health`), **Server-Sent Events (`/api/stream`)**, CSV manifest export (`/api/packages/export.csv`), atomic JSON persistence (`database/store.json`), and **RBAC authentication** (`scrypt` salted password hashing + HMAC-SHA256 signed Bearer tokens).
+* **Node.js Production Server (`server.js`, `lib/auth.js`, `lib/sql-store.js`, `lib/storage.js`):** Zero-dependency Node.js server hosting static files, REST endpoints (`/api/state`, `/api/packages`, `/api/vehicles`, `/api/telemetry`, `/api/analytics`, `/api/health`), **Server-Sent Events (`/api/stream`)**, **WebSockets (`/api/ws`)**, CSV manifest export (`/api/packages/export.csv`), **built-in ACID SQLite (`node:sqlite` WAL + Foreign Keys + SQL Views)** with atomic JSON mirror, and **RBAC authentication** (async `scrypt` salted password hashing + strict HS256 JWT + `jti` revocation).
 * **Real-Time Telemetry Feed (Task 3.2):** `/api/telemetry` endpoint streaming simulated real-time GPS coordinates, corridor waypoints, speed, and battery range for active EcoCarts.
-* **Relational Database Engine (`database/schema.sql`):** Normalized MySQL/MariaDB database schema with tables for `users`, `vehicles`, `packages`, and `delivery_events`.
-* **Secure PHP Data Access Layer (`api/`):** REST API endpoints (`api/db.php`, `api/packages.php`, `api/vehicles.php`, `api/auth.php`) utilizing PDO parameterized prepared statements, transactions, and `PASSWORD_BCRYPT` password hashing.
-* **AngularJS Client Data Binding (`live-dispatch.js`):** Two-way data binding (`ng-app="campusEcoLive"`, `ng-model`, `ng-bind`) for the Central Hub live dispatch notes panel.
-* **Real-Time Dual-Mode Sync Engine (`app.js`):** Subscribes to `/api/stream` (SSE) for instant cross-tab updates, surfaces server write errors visibly, and falls back to `localStorage` if previewed offline via `file://`.
-* **Automated Integration Suite (`tests/integration.test.js`):** Verifies RBAC enforcement (`401`/`403`), `scrypt` login, full CRUD + sign-off workflow, atomic persistence across restarts, SSE streaming, and security headers (`npm test`).
+* **Relational Database Engine (`database/schema.sql`, `database/queries.sql`, `lib/sql-store.js`):** Normalized 3NF schema across 7 tables (`users`, `token_revocations`, `campus_zones`, `vehicles`, `packages`, `delivery_events`, `dispatch_broadcasts`) and 3 analytical views (`v_zone_workload`, `v_fleet_utilization`, `v_environmental_impact`) with `ON DELETE RESTRICT` audit protection, soft-delete cancellation, and `LAG()` window-function hash-chain checks.
+* **Secure PHP Data Access Layer (`api/`):** REST API endpoints (`api/db.php`, `api/packages.php`, `api/vehicles.php`, `api/auth.php`) utilizing PDO parameterized prepared statements, `SELECT ... FOR UPDATE` row locking, HS256 JWT RBAC, SHA-256 `delivery_events` chaining, and `PASSWORD_BCRYPT` (`cost=12`).
+* **AngularJS Client Data Binding (`live-dispatch.js`):** Two-way data binding (`ng-app="campusEcoLive"`, `ng-csp`, `ng-model`, `ng-bind`) for the Central Hub live dispatch notes panel.
+* **Real-Time Dual-Mode Sync Engine (`app.js`):** Subscribes to `/api/stream` (SSE) for instant cross-tab updates, hydrates live SQL zone analytics from `/api/analytics`, surfaces server write errors visibly, and falls back to `localStorage` if previewed offline via `file://`.
+* **Automated Test Suites (`tests/` — 21 Passing Tests):** Verifies RBAC enforcement (`401`/`403`), `scrypt` login, full CRUD + sign-off workflow, CSRF/CORS/CSP headers, JWT forgery & revocation, SQLite foreign keys (`ON DELETE RESTRICT`), SQL views, and direct SQL/JSON audit tamper detection (`npm test`).
  
 ---
  
@@ -97,16 +97,19 @@ FinalProject/
 │   ├── auth.js             # Async scrypt hashing & strict HS256 JWT + jti revocation
 │   ├── audit-chain.js      # Canonical SHA-256 tamper-evident audit chain & verifier
 │   ├── middleware.js       # CSP, CORS allowlist, double-submit CSRF & rate limiting
-│   └── storage.js          # Atomic file-backed persistence for all system entities
+│   ├── sql-store.js        # Native node:sqlite WAL relational engine, views & SQL analytics
+│   └── storage.js          # Unified store factory (SQLite WAL primary + atomic JSON fallback)
 ├── tests/
 │   ├── integration.test.js # Core end-to-end functional & RBAC test suite
-│   └── security-hardening.test.js # Adversarial JWT/CSRF/XSS/tamper/rate-limit tests
+│   ├── security-hardening.test.js # Adversarial JWT/CSRF/XSS/tamper/rate-limit tests
+│   └── sql-database.test.js # Relational SQL tables, views, FK & SQL tamper tests
 ├── cis583-appendix/
 │   ├── CIS583_TECHNICAL_APPENDIX.md # Graduate security proofs & transport analysis
 │   └── benchmark/          # Empirical REST Polling vs SSE vs WebSockets benchmark
 ├── database/
-│   ├── packages.json       # Package seed/mirror storage
-│   └── schema.sql          # MySQL/MariaDB InnoDB hash-chained relational schema
+│   ├── packages.json       # Initial seed package manifest
+│   ├── schema.sql          # MySQL/MariaDB 3NF InnoDB schema (7 tables + 3 views)
+│   └── queries.sql         # Operational SQL transactions, LAG() audit & BI queries
 └── api/
     ├── db.php              # Hardened PHP PDO connection & JWT issuer helper
     ├── auth.php            # PHP user authentication, HS256 JWT & bcrypt cost-12
@@ -122,9 +125,9 @@ FinalProject/
 Requires only standard Node.js (no extra npm packages needed):
 ```bash
 cd FinalProject
-npm test    # Run all 16 functional & CIS 583 security tests
+npm test      # Run all 21 functional, security & relational SQL tests
 npm run bench # Run Polling vs SSE vs WebSockets latency benchmark
-npm start   # Start server at http://localhost:3000
+npm start     # Start server at http://localhost:3000
 ```
 **Demo Staff Credentials (RBAC):**
 * Central Hub Operator: `hub_operator` / `MaverickHub2026!`
@@ -133,7 +136,9 @@ npm start   # Start server at http://localhost:3000
 **Active Endpoints:**
 * Web Portal: `http://localhost:3000`
 * Health Check: `http://localhost:3000/api/health`
+* SQL Analytics (Views + `LAG()` Audit): `http://localhost:3000/api/analytics`
 * Real-Time SSE Stream: `http://localhost:3000/api/stream`
+* WebSocket Stream: `ws://localhost:3000/api/ws`
 * Packages API: `http://localhost:3000/api/packages`
 * Telemetry Feed: `http://localhost:3000/api/telemetry`
 * Vehicle Status: `http://localhost:3000/api/vehicles`

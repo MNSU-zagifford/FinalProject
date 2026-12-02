@@ -119,14 +119,32 @@ const CampusEco = (() => {
 
   const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
+  function getPortalRole() {
+    return $("#staff-auth-card").length ? ($("#staff-auth-card").data("portal-role") || null) : null;
+  }
+
   function saveAuthSession(token, user) {
     state.authToken = token || null;
     state.authUser = user || null;
+    const portalRole = getPortalRole();
     try {
-      if (token && user) {
-        sessionStorage.setItem("campuseco_token", token);
-        sessionStorage.setItem("campuseco_user", JSON.stringify(user));
+      if (token && user && user.role) {
+        localStorage.setItem(`campuseco_token_${user.role}`, token);
+        localStorage.setItem(`campuseco_user_${user.role}`, JSON.stringify(user));
+        if (portalRole && portalRole !== user.role && user.role === "operator") {
+          localStorage.setItem(`campuseco_token_${portalRole}`, token);
+          localStorage.setItem(`campuseco_user_${portalRole}`, JSON.stringify(user));
+        }
+      } else if (portalRole) {
+        localStorage.removeItem(`campuseco_token_${portalRole}`);
+        localStorage.removeItem(`campuseco_user_${portalRole}`);
+        sessionStorage.removeItem("campuseco_token");
+        sessionStorage.removeItem("campuseco_user");
       } else {
+        localStorage.removeItem("campuseco_token_operator");
+        localStorage.removeItem("campuseco_user_operator");
+        localStorage.removeItem("campuseco_token_courier");
+        localStorage.removeItem("campuseco_user_courier");
         sessionStorage.removeItem("campuseco_token");
         sessionStorage.removeItem("campuseco_user");
       }
@@ -135,39 +153,53 @@ const CampusEco = (() => {
   }
 
   function loadAuthSession() {
+    const portalRole = getPortalRole();
     try {
-      const token = sessionStorage.getItem("campuseco_token");
-      const rawUser = sessionStorage.getItem("campuseco_user");
-      if (token && rawUser) {
-        state.authToken = token;
-        state.authUser = JSON.parse(rawUser);
+      // Clear legacy single-slot sessionStorage so courier sessions never bleed into Central Hub
+      sessionStorage.removeItem("campuseco_token");
+      sessionStorage.removeItem("campuseco_user");
+
+      const candidateRoles = portalRole === "operator"
+        ? ["operator"]
+        : portalRole === "courier"
+          ? ["courier", "operator"]
+          : ["operator", "courier"];
+
+      for (const r of candidateRoles) {
+        const token = localStorage.getItem(`campuseco_token_${r}`);
+        const rawUser = localStorage.getItem(`campuseco_user_${r}`);
+        if (token && rawUser) {
+          const parsed = JSON.parse(rawUser);
+          if (parsed && (parsed.role === r || parsed.role === "operator")) {
+            state.authToken = token;
+            state.authUser = parsed;
+            return;
+          }
+        }
       }
     } catch (e) {}
   }
 
   function renderAuthUI() {
     if (!$("#staff-auth-card").length) return;
-    const expectedRole = $("#staff-auth-card").data("portal-role");
-    if (state.authUser && state.authToken) {
-      const roleMatch = !expectedRole || state.authUser.role === expectedRole || state.authUser.role === "operator";
+    const expectedRole = getPortalRole();
+    const roleMatch = Boolean(
+      state.authUser &&
+      state.authToken &&
+      (!expectedRole || state.authUser.role === expectedRole || state.authUser.role === "operator")
+    );
+    if (roleMatch) {
       $("#auth-actions-logged-in").removeClass("is-hidden");
       $("#auth-user-badge").text(`${state.authUser.username} • ${state.authUser.role.toUpperCase()}`);
-      if (roleMatch) {
-        $("#staff-login-form").addClass("is-hidden");
-        $("#auth-session-status").text(
-          `Authenticated session active (${state.authUser.email}). Write operations authorized.`
-        );
-      } else {
-        $("#staff-login-form").removeClass("is-hidden");
-        $("#auth-session-status").text(
-          `Signed in as ${state.authUser.role}; please switch to an authorized ${expectedRole} account below.`
-        );
-      }
+      $("#staff-login-form").addClass("is-hidden");
+      $("#auth-session-status").text(
+        `Authenticated session active (${state.authUser.email}). Write operations authorized.`
+      );
     } else {
       $("#staff-login-form").removeClass("is-hidden");
       $("#auth-actions-logged-in").addClass("is-hidden");
       $("#auth-session-status").text(
-        `Sign in required for ${expectedRole || "staff"} actions (uses async scrypt + HS256 JWT + CSRF).`
+        `Sign in required for ${expectedRole || "staff"} actions — click Demo ${expectedRole === "courier" ? "Driver" : "Operator"} Sign-In or enter credentials.`
       );
     }
   }
@@ -376,7 +408,7 @@ const CampusEco = (() => {
       .then(fn)
       .catch(e => {
         message(area, e.message, true);
-        if (/authentication required|sign in/i.test(e.message || "")) {
+        if (/authentication required|sign in|forbidden|requires role/i.test(e.message || "")) {
           const authCard = document.getElementById("staff-auth-card");
           if (authCard) {
             authCard.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -466,6 +498,29 @@ const CampusEco = (() => {
           </li>
         `;
       }).join("") || '<li><div class="event-dot"></div><div>No events yet</div></li>');
+    }
+
+    if ($("#sql-zone-rows").length && window.location.protocol.startsWith("http")) {
+      request("/api/analytics").then(a => {
+        if (!a || !Array.isArray(a.zoneBreakdown)) return;
+        if (a.engine) {
+          const auditOk = a.auditIntegrity && a.auditIntegrity.valid ? " • LAG() Audit OK" : "";
+          $("#sql-engine-badge").text(`${a.engine}${auditOk}`);
+        }
+        if (a.zoneBreakdown.length) {
+          $("#sql-zone-rows").html(a.zoneBreakdown.map(z => `
+            <tr>
+              <td><strong>${escapeHtml(z.zoneCode)}</strong></td>
+              <td>${escapeHtml(z.zoneName)}</td>
+              <td>${Number(z.lockerCapacity || 0)}</td>
+              <td>${Number(z.totalParcels || 0)}</td>
+              <td><span class="badge ${Number(z.activeParcels) > 0 ? "badge-loaded" : "badge-delivered"}">${Number(z.activeParcels || 0)} open</span></td>
+              <td>${Number(z.urgentOpen) > 0 ? `<span class="badge badge-urgent">${Number(z.urgentOpen)} urgent</span>` : '<span class="badge badge-normal">0</span>'}</td>
+              <td>${Number(z.totalWeightLbs || 0).toFixed(1)} lbs</td>
+            </tr>
+          `).join(""));
+        }
+      }).catch(() => {});
     }
   }
 

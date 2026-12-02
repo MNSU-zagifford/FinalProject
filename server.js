@@ -275,7 +275,8 @@ function createAppServer(options = {}) {
         return sendJson(res, 200, {
           status: "ok",
           uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-          storage: "atomic-json-store",
+          storage: store.storageType || "atomic-json-store",
+          sqlEngine: store.engineName || "json-fallback",
           sseClients: sseClients.size,
           wsClients: wsAdapter ? wsAdapter.wsClients.size : 0,
           packages: s.packages.length,
@@ -283,6 +284,21 @@ function createAppServer(options = {}) {
           events: s.events.length,
           auditChainValid: auditStatus.valid,
           auditChainLength: auditStatus.length
+        });
+      }
+
+      // --- Live SQL Relational Analytics Endpoint (Views + Window Functions) ---
+      if (pathname === "/api/analytics" && req.method === "GET") {
+        if (typeof store.getSqlAnalytics === "function") {
+          return sendJson(res, 200, store.getSqlAnalytics());
+        }
+        const s = store.getState();
+        return sendJson(res, 200, {
+          status: "success",
+          engine: "json-fallback",
+          zoneBreakdown: [],
+          fleetUtilization: s.vehicles,
+          environmentalImpact: { totalManifestParcels: s.packages.length }
         });
       }
 
@@ -878,6 +894,7 @@ function createAppServer(options = {}) {
   wsAdapter = attachWebSocketUpgrade(server, () => publicStateSnapshot(false), "/api/ws");
   server.sseClients = sseClients;
   server.wsClients = wsAdapter.wsClients;
+  server.store = store;
   server.closeAllStreams = () => {
     for (const client of sseClients) {
       try { client.end(); } catch (e) {}
@@ -885,6 +902,11 @@ function createAppServer(options = {}) {
     sseClients.clear();
     wsAdapter.closeAll();
   };
+  server.on("close", () => {
+    if (store && typeof store.close === "function") {
+      store.close();
+    }
+  });
 
   return server;
 }
