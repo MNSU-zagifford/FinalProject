@@ -55,26 +55,43 @@ WHERE tracking_number = 'PKG10234'
 
 COMMIT;
 
--- Q4. Cryptographic Hash-Chain Continuity Verification via SQL Window Function (LAG)
--- Returns 0 broken links when every row's prev_hash equals the prior row's event_hash.
+-- Q4. Improved Cryptographic Hash-Chain Continuity Verification
+-- Detects missing initial events, sequence gaps and broken hash links.
+-- Returns zero broken links for an empty audit ledger.
+
 SELECT
     COUNT(*) AS total_events,
-    SUM(
+    COALESCE(SUM(
         CASE
-            WHEN chain_index = 0 AND prev_hash <> REPEAT('0', 64) THEN 1
-            WHEN chain_index > 0 AND prev_hash <> expected_prev_hash THEN 1
+            WHEN previous_index IS NULL
+                AND chain_index <> 0 THEN 1
+
+            WHEN chain_index = 0
+                AND prev_hash <> REPEAT('0', 64) THEN 1
+
+            WHEN chain_index > 0
+                AND (
+                    expected_prev_hash IS NULL
+                    OR prev_hash <> expected_prev_hash
+                    OR chain_index <> previous_index + 1
+                ) THEN 1
+
             ELSE 0
         END
-    ) AS broken_chain_links
+    ), 0) AS broken_chain_links
 FROM (
     SELECT
         chain_index,
         prev_hash,
         event_hash,
-        LAG(event_hash) OVER (ORDER BY chain_index ASC) AS expected_prev_hash
+        LAG(event_hash) OVER (
+            ORDER BY chain_index ASC
+        ) AS expected_prev_hash,
+        LAG(chain_index) OVER (
+            ORDER BY chain_index ASC
+        ) AS previous_index
     FROM delivery_events
 ) audit_window;
-
 -- Q5. Campus Corridor Zone Congestion & Smart Locker Capacity Utilization
 SELECT
     z.zone_code,
