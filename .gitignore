@@ -2,3 +2,6 @@
 *.pptx
 *.docx
 ~$*
+database/.secret
+database/store.json
+database/*.tmp.*

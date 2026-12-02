@@ -31,10 +31,35 @@
 
 <div class="page-wrapper">
 
-  <div>
-    <p class="page-title">Eco-Transit Driver Dashboard</p>
-    <p class="page-subtitle">Your vehicle telemetry, assigned deliveries, and route queue — updated live.</p>
+  <div class="section-header" style="margin-bottom:0;">
+    <div>
+      <p class="page-title">Eco-Transit Driver Dashboard</p>
+      <p class="page-subtitle">Your vehicle telemetry, assigned deliveries, and route queue — updated live.</p>
+    </div>
+    <span class="sync-pill polling" id="sync-status-pill">🔄 Connecting…</span>
   </div>
+  <div id="sync-alert" class="sync-alert" role="alert"></div>
+
+  <!-- COURIER RBAC AUTHENTICATION CARD -->
+  <section class="auth-card" id="staff-auth-card" data-portal-role="courier">
+    <div class="auth-bar-row">
+      <div>
+        <strong style="color:var(--primary-dark);">🔐 Eco-Transit Courier Session (RBAC Protected)</strong>
+        <div id="auth-session-status" style="font-size:0.82rem;color:var(--muted);">Sign in as an authorized courier to claim deliveries, advance milestones, and submit battery reports.</div>
+      </div>
+      <div id="auth-actions-logged-in" style="display:none;align-items:center;gap:10px;">
+        <span class="badge badge-delivered" id="auth-user-badge">COURIER</span>
+        <button type="button" id="btn-staff-logout" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </div>
+    <form id="staff-login-form" class="auth-inline-form">
+      <input id="login-username" name="username" required placeholder="Username (e.g. ecocart_driver)" autocomplete="username">
+      <input id="login-password" name="password" type="password" required placeholder="Password" autocomplete="current-password">
+      <button type="submit" class="btn btn-primary btn-sm">Sign In</button>
+      <button type="button" id="btn-demo-signin" class="btn btn-gold btn-sm"
+        data-demo-user="ecocart_driver" data-demo-pass="EcoCart2026!">⚡ Demo Driver Sign-In</button>
+    </form>
+  </section>
 
   <!-- KPI CARDS -->
   <div class="kpi-grid">

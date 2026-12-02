@@ -34,10 +34,35 @@
 <div class="page-wrapper">
 
   <!-- PAGE HEADER -->
-  <div>
-    <p class="page-title">Central Hub Dashboard</p>
-    <p class="page-subtitle">Manage incoming packages, update statuses, and dispatch couriers in real time.</p>
+  <div class="section-header" style="margin-bottom:0;">
+    <div>
+      <p class="page-title">Central Hub Dashboard</p>
+      <p class="page-subtitle">Manage incoming packages, update statuses, and dispatch couriers in real time.</p>
+    </div>
+    <span class="sync-pill polling" id="sync-status-pill">🔄 Connecting…</span>
   </div>
+  <div id="sync-alert" class="sync-alert" role="alert"></div>
+
+  <!-- STAFF RBAC AUTHENTICATION CARD -->
+  <section class="auth-card" id="staff-auth-card" data-portal-role="operator">
+    <div class="auth-bar-row">
+      <div>
+        <strong style="color:var(--primary-dark);">🔐 Central Hub Operator Session (RBAC Protected)</strong>
+        <div id="auth-session-status" style="font-size:0.82rem;color:var(--muted);">Sign in as an authorized operator to register, dispatch, cancel, or export manifests.</div>
+      </div>
+      <div id="auth-actions-logged-in" style="display:none;align-items:center;gap:10px;">
+        <span class="badge badge-delivered" id="auth-user-badge">OPERATOR</span>
+        <button type="button" id="btn-staff-logout" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </div>
+    <form id="staff-login-form" class="auth-inline-form">
+      <input id="login-username" name="username" required placeholder="Username (e.g. hub_operator)" autocomplete="username">
+      <input id="login-password" name="password" type="password" required placeholder="Password" autocomplete="current-password">
+      <button type="submit" class="btn btn-primary btn-sm">Sign In</button>
+      <button type="button" id="btn-demo-signin" class="btn btn-gold btn-sm"
+        data-demo-user="hub_operator" data-demo-pass="MaverickHub2026!">⚡ Demo Operator Sign-In</button>
+    </form>
+  </section>
 
   <!-- KPI CARDS -->
   <div class="kpi-grid" id="hub-stats">
@@ -124,6 +149,7 @@
   <div class="card">
     <div class="section-header">
       <h2><span class="card-icon">📋</span> Package Management</h2>
+      <button type="button" id="btn-export-csv" class="btn btn-ghost btn-sm">📥 Export Manifest CSV</button>
     </div>
     <div class="search-bar">
       <input id="package-search" type="search" placeholder="Search by tracking number or destination…">
@@ -139,6 +165,7 @@
             <th>Priority</th>
             <th>Status</th>
             <th>Update</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="hub-rows"></tbody>

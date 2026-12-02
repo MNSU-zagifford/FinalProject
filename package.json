@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js"
+    "test": "node --test tests/integration.test.js",
+    "check": "node --check server.js && node --check app.js && node --check live-dispatch.js && node --check lib/auth.js && node --check lib/storage.js"
   },
   "keywords": [
     "mnsu",

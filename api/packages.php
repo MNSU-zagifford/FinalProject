@@ -98,3 +98,24 @@ if ($method === 'PUT') {
     echo json_encode(['status' => 'success', 'message' => 'Status updated']);
     exit();
 }
+
+// 4. DELETE: Cancel & remove package by tracking number
+if ($method === 'DELETE') {
+    $tracking = strtoupper(trim((string)($_GET['tracking'] ?? '')));
+    if ($tracking === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Tracking number is required.']);
+        exit();
+    }
+
+    $stmt = $pdo->prepare('DELETE FROM packages WHERE tracking_number = :tracking');
+    $stmt->execute([':tracking' => $tracking]);
+    if ($stmt->rowCount() === 0) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Package not found.']);
+        exit();
+    }
+
+    echo json_encode(['status' => 'success', 'deleted' => $tracking]);
+    exit();
+}

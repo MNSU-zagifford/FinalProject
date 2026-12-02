@@ -146,22 +146,22 @@
               <td><span class="badge badge-delivered">● Active</span></td>
             </tr>
             <tr>
-              <td><strong>Telemetry Microservice</strong></td>
+              <td><strong>Telemetry &amp; SSE Microservice</strong></td>
               <td>Node.js Core HTTP Engine</td>
-              <td>Serving /api/state and live fleet GPS / battery stream</td>
-              <td><span class="badge badge-delivered">● Online (200 OK)</span></td>
+              <td>Real-time SSE stream (`/api/stream`), RBAC auth (`scrypt` + HMAC), and GPS feed</td>
+              <td><span class="badge badge-delivered" id="health-node">● Checking…</span></td>
             </tr>
             <tr>
               <td><strong>Backend Access Layer</strong></td>
-              <td>PHP 8.x PDO</td>
-              <td>Parameterized prepared queries & SQL injection mitigation</td>
+              <td>PHP 8.x PDO + Auth</td>
+              <td>Parameterized prepared queries, transactions &amp; bcrypt hashing</td>
               <td><span class="badge badge-delivered">● Secured</span></td>
             </tr>
             <tr>
-              <td><strong>Relational Database</strong></td>
-              <td>MySQL / MariaDB</td>
-              <td>Persistent vehicles and packages schema with ENUM constraints</td>
-              <td><span class="badge badge-delivered">● Synchronized</span></td>
+              <td><strong>Persistent Store &amp; Schema</strong></td>
+              <td>Atomic Store / MySQL DDL</td>
+              <td>Persisted packages, fleet reports, users &amp; audit events (<span id="health-counts">—</span>)</td>
+              <td><span class="badge badge-delivered" id="health-store">● Synchronized</span></td>
             </tr>
           </tbody>
         </table>
@@ -209,6 +209,30 @@
     document.getElementById('live-clock').textContent = new Date().toLocaleTimeString();
   }
   setInterval(updateClock, 1000); updateClock();
+
+  // Live production health probe
+  async function refreshHealth() {
+    const nodeEl = document.getElementById('health-node');
+    const storeEl = document.getElementById('health-store');
+    const countsEl = document.getElementById('health-counts');
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const h = await res.json();
+      nodeEl.className = 'badge badge-delivered';
+      nodeEl.textContent = `● Online (${h.uptimeSeconds}s uptime • ${h.sseClients} SSE)`;
+      storeEl.className = 'badge badge-delivered';
+      storeEl.textContent = '● Atomic Disk Sync';
+      countsEl.textContent = `${h.packages} pkgs, ${h.vehicles} carts, ${h.events} events`;
+    } catch (e) {
+      nodeEl.className = 'badge badge-urgent';
+      nodeEl.textContent = '● Offline / Static Preview';
+      storeEl.className = 'badge badge-loaded';
+      storeEl.textContent = '● Local Fallback';
+    }
+  }
+  refreshHealth();
+  setInterval(refreshHealth, 5000);
 </script>
 </body>
 </html>

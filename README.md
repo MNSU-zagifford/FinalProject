@@ -68,12 +68,13 @@ The application serves three distinct user categories through dedicated, respons
 * **Local Storage Persistence:** Browser `localStorage` fallback supporting standalone offline preview while deferring to `/api/state` when connected to the live server.
  
 ### Phase 3: Server Backends, Live Endpoints, Databases & Frameworks
-* **Node.js Server Runtime (`server.js`):** Lightweight, zero-dependency Node.js HTTP server hosting static files and REST API endpoints (`/api/state`, `/api/packages`, `/api/vehicles`, `/api/telemetry`) with persistent JSON storage (`database/packages.json`).
+* **Node.js Production Server (`server.js`, `lib/auth.js`, `lib/storage.js`):** Zero-dependency Node.js server hosting static files, REST endpoints (`/api/state`, `/api/packages`, `/api/vehicles`, `/api/telemetry`, `/api/health`), **Server-Sent Events (`/api/stream`)**, CSV manifest export (`/api/packages/export.csv`), atomic JSON persistence (`database/store.json`), and **RBAC authentication** (`scrypt` salted password hashing + HMAC-SHA256 signed Bearer tokens).
 * **Real-Time Telemetry Feed (Task 3.2):** `/api/telemetry` endpoint streaming simulated real-time GPS coordinates, corridor waypoints, speed, and battery range for active EcoCarts.
 * **Relational Database Engine (`database/schema.sql`):** Normalized MySQL/MariaDB database schema with tables for `users`, `vehicles`, `packages`, and `delivery_events`.
 * **Secure PHP Data Access Layer (`api/`):** REST API endpoints (`api/db.php`, `api/packages.php`, `api/vehicles.php`, `api/auth.php`) utilizing PDO parameterized prepared statements, transactions, and `PASSWORD_BCRYPT` password hashing.
 * **AngularJS Client Data Binding (`live-dispatch.js`):** Two-way data binding (`ng-app="campusEcoLive"`, `ng-model`, `ng-bind`) for the Central Hub live dispatch notes panel.
-* **Dual-Mode Asynchronous AJAX Engine (`app.js`):** Polls `/api/state` every 2.5 seconds for live cross-portal synchronization, automatically falling back to `localStorage` if previewed offline via `file://`.
+* **Real-Time Dual-Mode Sync Engine (`app.js`):** Subscribes to `/api/stream` (SSE) for instant cross-tab updates, surfaces server write errors visibly, and falls back to `localStorage` if previewed offline via `file://`.
+* **Automated Integration Suite (`tests/integration.test.js`):** Verifies RBAC enforcement (`401`/`403`), `scrypt` login, full CRUD + sign-off workflow, atomic persistence across restarts, SSE streaming, and security headers (`npm test`).
  
 ---
  
@@ -88,10 +89,15 @@ FinalProject/
 ├── style.css               # Central stylesheet (Grid, Flexbox, responsive)
 ├── app.js                  # Client application, models, DOM events & AJAX engine
 ├── live-dispatch.js        # AngularJS controller for two-way dispatch data binding
-├── server.js               # Node.js server runtime, REST API & telemetry feed
-├── package.json            # Node.js project manifest & scripts
+├── server.js               # Node.js server runtime, SSE, RBAC, REST API & telemetry
+├── package.json            # Node.js manifest (`npm start`, `npm test`, `npm run check`)
+├── lib/
+│   ├── auth.js             # scrypt password hashing & HMAC-SHA256 token verification
+│   └── storage.js          # Atomic file-backed persistence for all system entities
+├── tests/
+│   └── integration.test.js # Automated Node.js integration & RBAC security test suite
 ├── database/
-│   ├── packages.json       # Persistent JSON storage for Node.js live server
+│   ├── packages.json       # Package seed/mirror storage
 │   └── schema.sql          # MySQL/MariaDB normalized relational database schema
 └── api/
     ├── db.php              # Secure PHP PDO database connection
@@ -104,16 +110,21 @@ FinalProject/
  
 ## 5. How to Run the Application
  
-### Option 1: Node.js Server (Recommended for Full Phase 3 Features)
+### Option 1: Node.js Server (Recommended for Full Production Features)
 Requires only standard Node.js (no extra npm packages needed):
 ```bash
 cd FinalProject
-node server.js
+npm test    # Run integration & RBAC test suite
+npm start   # Start server at http://localhost:3000
 ```
-Open your browser to: **`http://localhost:3000`**
- 
+**Demo Staff Credentials (RBAC):**
+* Central Hub Operator: `hub_operator` / `MaverickHub2026!`
+* Eco-Transit Courier: `ecocart_driver` / `EcoCart2026!`
+
 **Active Endpoints:**
 * Web Portal: `http://localhost:3000`
+* Health Check: `http://localhost:3000/api/health`
+* Real-Time SSE Stream: `http://localhost:3000/api/stream`
 * Packages API: `http://localhost:3000/api/packages`
 * Telemetry Feed: `http://localhost:3000/api/telemetry`
 * Vehicle Status: `http://localhost:3000/api/vehicles`

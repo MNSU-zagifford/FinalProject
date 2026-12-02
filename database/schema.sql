@@ -44,6 +44,9 @@ CREATE TABLE `packages` (
     `status` ENUM('Received', 'Loaded', 'En Route', 'Delivered') DEFAULT 'Received',
     `signed_by` VARCHAR(100) NULL,                  -- Electronic recipient sign-off
     `signed_at` VARCHAR(40) NULL,
+    `preferred_location` VARCHAR(80) NULL,
+    `handoff_mode` VARCHAR(80) NULL,
+    `recipient_email` VARCHAR(120) NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (`assigned_vehicle_id`) REFERENCES `vehicles`(`id`) ON DELETE SET NULL
 );

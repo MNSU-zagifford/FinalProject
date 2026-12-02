@@ -1,5 +1,5 @@
 // ========================================================
-// CIS 483 / 583: Web Applications & User Interface Design
+// CIS 483: Web Applications & User Interface Design
 // Project: MNSU CampusEco - Smart Logistics System
 // Authors: Pratik Niroula, Zachary Gifford, Yeabsra Tetemke, Kirubel Dula
 // ========================================================
@@ -34,7 +34,6 @@ const CampusEco = (() => {
   const statuses = ["Received", "Loaded", "En Route", "Delivered"];
   const $ = window.jQuery;
 
-  // Starter sample packages for standalone offline preview
   const defaultPackages = [
     new Package("PKG10234", "Julia Sears Residence Hall", "Medium", 4.5, "Normal", "Loaded"),
     new Package("PKG39281", "Centennial Student Union — Locker Array A", "Small", 1.2, "Urgent", "En Route"),
@@ -55,7 +54,10 @@ const CampusEco = (() => {
       { at: new Date().toISOString(), kind: "Registration", tracking: "PKG12345", detail: "Checked in at Central Hub" }
     ],
     selectedTracking: "PKG10234",
-    serverOnline: false
+    serverOnline: false,
+    sseConnected: false,
+    authToken: null,
+    authUser: null
   };
 
   // Escape HTML characters to prevent XSS
@@ -63,7 +65,26 @@ const CampusEco = (() => {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
 
-  // Display animated jQuery status notifications & floating toasts
+  function setSyncPill(mode, text) {
+    const pill = $("#sync-status-pill");
+    if (!pill.length) return;
+    pill.removeClass("polling error").addClass(mode === "sse" ? "" : mode).text(text);
+  }
+
+  function showSyncError(errMsg) {
+    const banner = $("#sync-alert");
+    if (banner.length) {
+      banner.text(`⚠️ Server Sync Notice: ${errMsg}`).stop(true, true).slideDown(150);
+    }
+    setSyncPill("error", "🔴 Sync Issue");
+  }
+
+  function clearSyncError() {
+    const banner = $("#sync-alert");
+    if (banner.length && banner.is(":visible")) banner.slideUp(150);
+  }
+
+  // Animated jQuery status notifications & floating toasts
   const message = (area, text, error = false) => {
     const el = $("#" + area + "-message");
     if (el.length) {
@@ -74,6 +95,54 @@ const CampusEco = (() => {
   };
 
   const json = (method, body) => ({ method, body: JSON.stringify(body) });
+
+  function saveAuthSession(token, user) {
+    state.authToken = token || null;
+    state.authUser = user || null;
+    try {
+      if (token && user) {
+        sessionStorage.setItem("campuseco_token", token);
+        sessionStorage.setItem("campuseco_user", JSON.stringify(user));
+      } else {
+        sessionStorage.removeItem("campuseco_token");
+        sessionStorage.removeItem("campuseco_user");
+      }
+    } catch (e) {}
+    renderAuthUI();
+  }
+
+  function loadAuthSession() {
+    try {
+      const token = sessionStorage.getItem("campuseco_token");
+      const rawUser = sessionStorage.getItem("campuseco_user");
+      if (token && rawUser) {
+        state.authToken = token;
+        state.authUser = JSON.parse(rawUser);
+      }
+    } catch (e) {}
+  }
+
+  function renderAuthUI() {
+    if (!$("#staff-auth-card").length) return;
+    const expectedRole = $("#staff-auth-card").data("portal-role");
+    if (state.authUser && state.authToken) {
+      const roleMatch = !expectedRole || state.authUser.role === expectedRole || state.authUser.role === "operator";
+      $("#staff-login-form").hide();
+      $("#auth-actions-logged-in").css("display", "flex");
+      $("#auth-user-badge").text(`${state.authUser.username} • ${state.authUser.role.toUpperCase()}`);
+      $("#auth-session-status").text(
+        roleMatch
+          ? `Authenticated session active (${state.authUser.email}). Write operations authorized.`
+          : `Signed in as ${state.authUser.role}, which may lack ${expectedRole} permissions.`
+      );
+    } else {
+      $("#staff-login-form").show();
+      $("#auth-actions-logged-in").hide();
+      $("#auth-session-status").text(
+        `Sign in required for ${expectedRole || "staff"} actions (uses scrypt + signed Bearer token).`
+      );
+    }
+  }
 
   function syncStorage() {
     try {
@@ -87,76 +156,116 @@ const CampusEco = (() => {
       const saved = localStorage.getItem("campuseco_packages");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length) {
-          state.packages = parsed;
-        }
+        if (Array.isArray(parsed) && parsed.length) state.packages = parsed;
       }
       const savedEvents = localStorage.getItem("campuseco_events");
       if (savedEvents) {
         const parsedEv = JSON.parse(savedEvents);
-        if (Array.isArray(parsedEv) && parsedEv.length) {
-          state.events = parsedEv;
-        }
+        if (Array.isArray(parsedEv) && parsedEv.length) state.events = parsedEv;
       }
     } catch (e) {}
   }
 
-  // Asynchronous request handler: server is authoritative over HTTP; falls back to localStorage offline
+  // Authoritative HTTP request handler with explicit write-error propagation
   async function request(url, options = {}) {
+    const method = (options.method || "GET").toUpperCase();
+    const isWrite = method !== "GET";
+
     if (window.location.protocol.startsWith("http")) {
+      const headers = { "Content-Type": "application/json", ...options.headers };
+      if (state.authToken) {
+        headers.Authorization = `Bearer ${state.authToken}`;
+      }
+
       let response;
       try {
-        response = await fetch(url, {
-          ...options,
-          headers: { "Content-Type": "application/json", ...options.headers }
-        });
+        response = await fetch(url, { ...options, headers });
       } catch (netErr) {
         state.serverOnline = false;
-        console.warn("Server unreachable, using localStorage fallback:", netErr.message);
+        if (isWrite) {
+          showSyncError(`Server unreachable during ${method} ${url}. Write was NOT persisted.`);
+          throw new Error("Server unreachable — changes could not be saved.");
+        }
+        setSyncPill("polling", "🟡 Offline Fallback");
         loadStorage();
         return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
       }
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.error || `Server error (${response.status})`);
+        if (response.status === 401 && state.authToken) {
+          saveAuthSession(null, null);
+        }
+        const errMsg = payload.error || `Server error (${response.status})`;
+        if (isWrite) showSyncError(errMsg);
+        throw new Error(errMsg);
       }
+
       state.serverOnline = true;
+      clearSyncError();
       return payload;
     }
 
-    // Direct file:// preview fallback
+    // Standalone file:// preview fallback
     state.serverOnline = false;
+    setSyncPill("polling", "🟡 Local Preview");
     loadStorage();
     return { packages: state.packages, vehicles: state.vehicles, events: state.events, offline: true };
   }
 
-  // Refresh data from server (single source of truth when online) and re-render active views
-  async function refresh() {
-    try {
-      const data = await request("/api/state");
-      if (data && Array.isArray(data.packages)) {
-        state.packages = data.packages;
-        if (Array.isArray(data.vehicles) && data.vehicles.length) state.vehicles = data.vehicles;
-        if (Array.isArray(data.events) && data.events.length) state.events = data.events;
-        syncStorage();
-      }
-    } catch (e) {
-      loadStorage();
-    }
+  function applyStatePayload(data) {
+    if (!data || !Array.isArray(data.packages)) return;
+    state.packages = data.packages;
+    if (Array.isArray(data.vehicles) && data.vehicles.length) state.vehicles = data.vehicles;
+    if (Array.isArray(data.events) && data.events.length) state.events = data.events;
+    syncStorage();
     renderHub();
     renderCrew();
     updateLiveTrackingIfActive();
     renderEcoImpact();
   }
 
-  // Poll /api/telemetry on the Eco-Transit Driver Portal & animate jQuery cart marker (Tasks 2.2 & 3.2)
+  async function refresh() {
+    try {
+      const data = await request("/api/state");
+      applyStatePayload(data);
+      if (state.serverOnline && !state.sseConnected) {
+        setSyncPill("polling", "🟢 Live HTTP Sync");
+      }
+    } catch (e) {
+      loadStorage();
+      renderHub();
+      renderCrew();
+    }
+  }
+
+  // Real-time Server-Sent Events (SSE) subscription for instant cross-tab updates
+  function connectSSE() {
+    if (!window.EventSource || !window.location.protocol.startsWith("http")) return;
+    try {
+      const es = new EventSource("/api/stream");
+      es.addEventListener("state_update", evt => {
+        state.sseConnected = true;
+        state.serverOnline = true;
+        clearSyncError();
+        setSyncPill("sse", "🟢 Real-Time SSE Synced");
+        try {
+          applyStatePayload(JSON.parse(evt.data));
+        } catch (e) {}
+      });
+      es.onerror = () => {
+        state.sseConnected = false;
+        setSyncPill("polling", "🟡 Reconnecting…");
+      };
+    } catch (e) {}
+  }
+
+  // Poll /api/telemetry on Eco-Transit Driver Portal & animate jQuery marker
   async function pollTelemetry() {
     if (!$("#cart-marker").length || !window.location.protocol.startsWith("http")) return;
     try {
       const t = await request("/api/telemetry");
       if (!t || !t.gps) return;
-
       const latNum = Number(t.gps.lat);
       const lngNum = Number(t.gps.lng);
       $("#telemetry-lat").text(`${Math.abs(latNum).toFixed(6)}°${latNum >= 0 ? "N" : "S"}`);
@@ -167,7 +276,6 @@ const CampusEco = (() => {
       if (t.timestamp) $("#telemetry-updated").text(`Live stream • ${t.timestamp}`);
       if (t.vehicle) $("#cart-marker").text(`🛺 ${t.vehicle}`);
 
-      // Animate transit cart map marker smoothly with jQuery
       const pct = Math.max(6, Math.min(94, Number(t.progressPct) || 30));
       $("#cart-marker").stop(true).animate({ left: pct + "%" }, 650);
     } catch (e) {}
@@ -210,7 +318,7 @@ const CampusEco = (() => {
     );
 
     if (filtered.length === 0) {
-      $("#hub-rows").html('<tr><td colspan="7" class="empty-state">No packages match your search</td></tr>');
+      $("#hub-rows").html('<tr><td colspan="8" class="empty-state">No packages match your search</td></tr>');
     } else {
       $("#hub-rows").html(filtered.map(p => `
         <tr>
@@ -227,6 +335,9 @@ const CampusEco = (() => {
             <select class="status-select" data-tracking="${escapeHtml(p.tracking)}">
               ${statuses.map(st => `<option ${st === p.status ? "selected" : ""} value="${st}">${st}</option>`).join("")}
             </select>
+          </td>
+          <td>
+            <button type="button" class="btn btn-danger-ghost delete-package" data-tracking="${escapeHtml(p.tracking)}" title="Cancel package">🗑️</button>
           </td>
         </tr>
       `).join(""));
@@ -312,6 +423,14 @@ const CampusEco = (() => {
     } else {
       $("#signed-banner").hide();
     }
+
+    if (p.preferredLocation && $("#delivery-location").length) {
+      const opt = $("#delivery-location option").filter((_, o) => $(o).text().trim() === p.preferredLocation);
+      if (opt.length) $("#delivery-location").val(opt.val());
+    }
+    if (p.recipientEmail && $("#recipient-email").length) {
+      $("#recipient-email").val(p.recipientEmail);
+    }
   }
 
   function updateLiveTrackingIfActive() {
@@ -337,8 +456,56 @@ const CampusEco = (() => {
   // Event Listeners (DOM Ready)
   // ------------------------------------------------------
   function init() {
+    loadAuthSession();
+    renderAuthUI();
+    if (state.authToken && window.location.protocol.startsWith("http")) {
+      request("/api/auth/me").then(r => {
+        if (r && r.user) saveAuthSession(state.authToken, r.user);
+      }).catch(() => saveAuthSession(null, null));
+    }
+
     refresh();
+    connectSSE();
     pollTelemetry();
+
+    // Staff Authentication Form & Demo Quick Sign-In
+    $("#staff-login-form").on("submit", e => {
+      e.preventDefault();
+      const area = $("#hub-rows").length ? "hub" : "crew";
+      safe(area, async () => {
+        const username = $("#login-username").val().trim();
+        const password = $("#login-password").val();
+        const res = await request("/api/auth/login", json("POST", { username, password }));
+        if (res && res.token) {
+          saveAuthSession(res.token, res.user);
+          $("#staff-login-form")[0].reset();
+          message(area, `Signed in as ${res.user.username} (${res.user.role})`);
+        }
+      });
+    });
+
+    $("#btn-demo-signin").on("click", function () {
+      const user = $(this).data("demo-user");
+      const pass = $(this).data("demo-pass");
+      $("#login-username").val(user);
+      $("#login-password").val(pass);
+      $("#staff-login-form").trigger("submit");
+    });
+
+    $("#btn-staff-logout").on("click", () => {
+      const area = $("#hub-rows").length ? "hub" : "crew";
+      saveAuthSession(null, null);
+      message(area, "Signed out of staff session");
+    });
+
+    // Export CSV Manifest (Central Hub)
+    $("#btn-export-csv").on("click", () => {
+      if (!state.authToken) {
+        message("hub", "Please sign in as Hub Operator before exporting manifest CSV", true);
+        return;
+      }
+      window.location.href = `/api/packages/export.csv?token=${encodeURIComponent(state.authToken)}`;
+    });
 
     // 0. Central Hub: Auto-Generate Unique ID Button
     $("#btn-gen-id").on("click", () => {
@@ -360,21 +527,13 @@ const CampusEco = (() => {
         const weight = Number($("#new-weight").val()) || 1.0;
         const priority = $('input[name="priority"]:checked').val() || $("#new-priority").val() || "Normal";
 
-        if (state.packages.some(p => p.tracking.toUpperCase() === tracking)) {
-          throw new Error(`Tracking number "${tracking}" already exists`);
-        }
-
         const newPkg = new Package(tracking, destination, size, weight, priority, "Received");
-
         const res = await request("/api/packages", json("POST", newPkg));
         if (res && res.offline) {
+          if (state.packages.some(p => p.tracking.toUpperCase() === tracking)) {
+            throw new Error(`Tracking number "${tracking}" already exists`);
+          }
           state.packages.unshift(newPkg);
-          state.events.unshift({
-            at: new Date().toISOString(),
-            kind: "Registration",
-            tracking,
-            detail: `Destination: ${destination} (${priority})`
-          });
           syncStorage();
           renderHub();
         } else {
@@ -389,7 +548,7 @@ const CampusEco = (() => {
     // 2. Central Hub: Live Keystroke Search Filter
     $("#package-search").on("input keyup", renderHub);
 
-    // 3. Central Hub: Dropdown Status Change
+    // 3a. Central Hub: Dropdown Status Change
     $("#hub-rows").on("change", ".status-select", function () {
       const tracking = this.dataset.tracking;
       const status = this.value;
@@ -407,7 +566,23 @@ const CampusEco = (() => {
       });
     });
 
-    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel (Task 2.2)
+    // 3b. Central Hub: Cancel / Delete Package
+    $("#hub-rows").on("click", ".delete-package", function () {
+      const tracking = this.dataset.tracking;
+      safe("hub", async () => {
+        const res = await request(`/api/packages?tracking=${encodeURIComponent(tracking)}`, { method: "DELETE" });
+        if (res && res.offline) {
+          state.packages = state.packages.filter(p => p.tracking !== tracking);
+          syncStorage();
+          renderHub();
+        } else {
+          await refresh();
+        }
+        message("hub", `Removed package ${tracking}`);
+      });
+    });
+
+    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel
     $("#toggle-route-options").on("click", () => {
       $("#route-options-panel").stop(true, true).slideToggle(250);
     });
@@ -454,7 +629,7 @@ const CampusEco = (() => {
       });
     });
 
-    // 6. Eco-Transit: Vehicle Battery Report Form
+    // 6. Eco-Transit: Persistent Vehicle Battery Report Form
     $("#battery-form").on("submit", e => {
       e.preventDefault();
       safe("crew", async () => {
@@ -479,7 +654,7 @@ const CampusEco = (() => {
         } else {
           await refresh();
         }
-        message("crew", `Battery report saved: ${cartName} at ${batteryVal}%`);
+        message("crew", `Battery report persisted: ${cartName} at ${batteryVal}%`);
       });
     });
 
@@ -535,7 +710,7 @@ const CampusEco = (() => {
       });
     });
 
-    // 9. Recipient: Delivery Preferences (Dropdown + Email + Radio + Checkboxes)
+    // 9. Recipient: Delivery Preferences (Surfaces failed writes!)
     $("#preferences-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {
@@ -549,17 +724,21 @@ const CampusEco = (() => {
           preferredLocation: loc,
           handoffMode,
           recipientEmail: email
-        })).catch(() => {});
+        }));
 
+        await refresh();
         $("#pref-message")
+          .removeClass("error")
           .text(`Saved for ${targetId}: ${handoffMode} at ${loc} (${email})`)
           .slideDown(200);
         message("recipient", `Preferences saved: ${handoffMode} at ${loc}`);
       });
     });
 
-    // Periodic 2.5-second shared state synchronization & telemetry animation
-    setInterval(refresh, 2500);
+    // Backup polling fallback + periodic telemetry stream
+    setInterval(() => {
+      if (!state.sseConnected) refresh();
+    }, 5000);
     setInterval(pollTelemetry, 3000);
   }
 

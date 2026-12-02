@@ -697,3 +697,74 @@ details p { padding: 14px 16px; font-size: 0.88rem; color: var(--muted); border-
   font-size: 0.88rem;
   font-weight: 700;
 }
+
+
+/* ── PRODUCTION AUTH BAR, SYNC STATUS & DANGER ACTION ── */
+.auth-card {
+  background: var(--panel);
+  border: 1.5px solid var(--border);
+  border-left: 5px solid var(--gold);
+  border-radius: var(--radius);
+  padding: 18px 22px;
+  box-shadow: var(--shadow);
+}
+.auth-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.auth-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+.auth-inline-form input {
+  padding: 8px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-family: inherit;
+}
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #dcfce7;
+  color: #15803d;
+}
+.sync-pill.polling {
+  background: #fef9c3;
+  color: #854d0e;
+}
+.sync-pill.error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.sync-alert {
+  display: none;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: #fee2e2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.btn-danger-ghost {
+  background: #fee2e2;
+  color: #991b1b;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+}
+.btn-danger-ghost:hover {
+  background: #dc2626;
+  color: #fff;
+}
