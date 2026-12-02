@@ -382,25 +382,40 @@ function createAppServer(options = {}) {
             actorName = staff.username;
           }
 
+          // Validate all fields before mutating in-memory state
+          if (update.signedBy) {
+            if (pkg.signedBy) {
+              return sendJson(res, 409, { error: `Package ${pkg.tracking} was already electronically signed by ${pkg.signedBy}.` });
+            }
+            const signerPre = String(update.signedBy).trim();
+            if (signerPre.length < 2 || signerPre.length > 80) {
+              return sendJson(res, 400, { error: "Electronic signature must be 2-80 characters." });
+            }
+          }
+          if (update.status !== undefined && !VALID_STATUSES.includes(update.status)) {
+            return sendJson(res, 400, { error: `Invalid status "${update.status}"` });
+          }
+          if (update.destination !== undefined) {
+            const destPre = String(update.destination).trim();
+            if (!destPre || destPre.length > 120) {
+              return sendJson(res, 400, { error: "Invalid destination length." });
+            }
+          }
+          if (update.recipientEmail !== undefined && String(update.recipientEmail).trim() !== "") {
+            if (!EMAIL_RE.test(String(update.recipientEmail).trim())) {
+              return sendJson(res, 400, { error: "Invalid campus notification email format." });
+            }
+          }
+
           const prevStatus = pkg.status;
           if (update.status !== undefined) {
-            if (!VALID_STATUSES.includes(update.status)) {
-              return sendJson(res, 400, { error: `Invalid status "${update.status}"` });
-            }
             pkg.status = update.status;
             if (["Loaded", "En Route", "Delivered"].includes(update.status)) {
               pkg.assignedVehicle = s.vehicles[0]?.name || "EcoCart 04";
             }
-            if (update.status === "Delivered" && prevStatus !== "Delivered" && s.vehicles[0] && s.vehicles[0].battery > 10) {
-              s.vehicles[0].battery -= 1;
-            }
           }
           if (update.destination !== undefined) {
-            const dest = String(update.destination).trim();
-            if (!dest || dest.length > 120) {
-              return sendJson(res, 400, { error: "Invalid destination length." });
-            }
-            pkg.destination = dest;
+            pkg.destination = String(update.destination).trim();
           }
           if (update.preferredLocation !== undefined) {
             pkg.preferredLocation = String(update.preferredLocation).trim().slice(0, 80);
@@ -409,26 +424,24 @@ function createAppServer(options = {}) {
             pkg.handoffMode = String(update.handoffMode).trim().slice(0, 80);
           }
           if (update.recipientEmail !== undefined && String(update.recipientEmail).trim() !== "") {
-            const em = String(update.recipientEmail).trim();
-            if (!EMAIL_RE.test(em)) {
-              return sendJson(res, 400, { error: "Invalid campus notification email format." });
-            }
-            pkg.recipientEmail = em;
+            pkg.recipientEmail = String(update.recipientEmail).trim();
           }
 
           if (update.signedBy) {
-            const signer = String(update.signedBy).trim();
-            if (signer.length < 2 || signer.length > 80) {
-              return sendJson(res, 400, { error: "Electronic signature must be 2-80 characters." });
-            }
-            pkg.signedBy = signer;
+            pkg.signedBy = String(update.signedBy).trim();
             pkg.signedAt = update.signedAt || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
             pkg.status = "Delivered";
+            if (!pkg.assignedVehicle) pkg.assignedVehicle = s.vehicles[0]?.name || "EcoCart 04";
             store.recordEvent("Delivery", pkg.tracking, `Electronically signed by ${pkg.signedBy} (${pkg.signedAt})`);
           } else if (update.status) {
             store.recordEvent(pkg.status === "Delivered" ? "Delivery" : "Status", pkg.tracking, `${actorName}: Status → ${pkg.status}`);
           } else if (update.preferredLocation || update.handoffMode) {
             store.recordEvent("Status", pkg.tracking, `Preferences saved (${pkg.handoffMode || pkg.preferredLocation})`);
+          }
+
+          // Deduct 1% battery once when transitioning into Delivered
+          if (pkg.status === "Delivered" && prevStatus !== "Delivered" && s.vehicles[0] && s.vehicles[0].battery > 10) {
+            s.vehicles[0].battery -= 1;
           }
 
           s.version = (s.version || 1) + 1;

@@ -127,14 +127,19 @@ const CampusEco = (() => {
     const expectedRole = $("#staff-auth-card").data("portal-role");
     if (state.authUser && state.authToken) {
       const roleMatch = !expectedRole || state.authUser.role === expectedRole || state.authUser.role === "operator";
-      $("#staff-login-form").hide();
       $("#auth-actions-logged-in").css("display", "flex");
       $("#auth-user-badge").text(`${state.authUser.username} • ${state.authUser.role.toUpperCase()}`);
-      $("#auth-session-status").text(
-        roleMatch
-          ? `Authenticated session active (${state.authUser.email}). Write operations authorized.`
-          : `Signed in as ${state.authUser.role}, which may lack ${expectedRole} permissions.`
-      );
+      if (roleMatch) {
+        $("#staff-login-form").hide();
+        $("#auth-session-status").text(
+          `Authenticated session active (${state.authUser.email}). Write operations authorized.`
+        );
+      } else {
+        $("#staff-login-form").show();
+        $("#auth-session-status").text(
+          `Signed in as ${state.authUser.role}; please switch to an authorized ${expectedRole} account below.`
+        );
+      }
     } else {
       $("#staff-login-form").show();
       $("#auth-actions-logged-in").hide();
@@ -427,33 +432,58 @@ const CampusEco = (() => {
     $("#not-found-banner").hide();
     $("#track-id-display").text(p.tracking);
     $("#track-dest-display").text(p.destination);
+    const assigned = p.assignedVehicle || (p.status === "Received" ? "Awaiting Hub Staging" : (state.vehicles[0]?.name || "EcoCart 04"));
     if ($("#track-vehicle-display").length) {
-      const assigned = p.assignedVehicle || (p.status === "Received" ? "Awaiting Hub Staging" : (state.vehicles[0]?.name || "EcoCart 04"));
       $("#track-vehicle-display").text(assigned);
+    }
+    if ($("#step-loaded-cart").length) {
+      $("#step-loaded-cart").text(p.assignedVehicle || "EcoCart Fleet");
     }
     if (window.updateTrackingSteps) updateTrackingSteps(p.status);
 
     if (p.signedBy) {
       $("#signed-banner")
-        .html(`✅ Electronically signed by <strong>${escapeHtml(p.signedBy)}</strong> at ${escapeHtml(p.signedAt || "just now")}`)
+        .html(`✅ Electronically signed by <strong>${escapeHtml(p.signedBy)}</strong> at ${escapeHtml(p.signedAt || "just now")} (Signature Locked)`)
         .slideDown(200);
+      $("#signoff-form").hide();
     } else {
       $("#signed-banner").hide();
+      $("#signoff-form").show();
     }
 
-    if (p.preferredLocation && $("#delivery-location").length) {
-      const opt = $("#delivery-location option").filter((_, o) => $(o).text().trim() === p.preferredLocation);
-      if (opt.length) $("#delivery-location").val(opt.val());
+    if ($("#delivery-location").length) {
+      if (p.preferredLocation) {
+        const opt = $("#delivery-location option").filter((_, o) => $(o).text().trim() === p.preferredLocation);
+        $("#delivery-location").val(opt.length ? opt.val() : "");
+      } else {
+        $("#delivery-location").val("");
+      }
     }
-    if (p.recipientEmail && $("#recipient-email").length) {
-      $("#recipient-email").val(p.recipientEmail);
+    if ($("#recipient-email").length) {
+      $("#recipient-email").val(p.recipientEmail || "");
+    }
+    if ($('input[name="handoff-mode"]').length) {
+      const targetMode = p.handoffMode || "Contactless Smart Locker";
+      $('input[name="handoff-mode"]').prop("checked", false)
+        .filter((_, el) => $(el).val() === targetMode)
+        .prop("checked", true);
     }
   }
 
   function updateLiveTrackingIfActive() {
     if (state.selectedTracking && $("#track-id-display").length) {
       const p = state.packages.find(x => x.tracking.toUpperCase() === state.selectedTracking.toUpperCase());
-      if (p) showTracking(p);
+      if (p) {
+        showTracking(p);
+      } else {
+        $("#signed-banner").hide();
+        $("#signoff-form").hide();
+        $("#track-status-display").text("Cancelled / Removed");
+        if (window.updateTrackingSteps) updateTrackingSteps("");
+        $("#not-found-banner")
+          .text(`⚠️ Package "${state.selectedTracking}" was removed or cancelled at the Central Hub.`)
+          .slideDown(200);
+      }
     }
   }
 
@@ -602,11 +632,16 @@ const CampusEco = (() => {
       });
     });
 
-    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel
+    // 4a. Eco-Transit: jQuery Slide-Out Route Options Panel & Governor Check
     $("#toggle-route-options").on("click", () => {
       $("#route-options-panel").stop(true, true).slideToggle(250);
     });
     $("#urgent-only-filter").on("change", renderCrew);
+    $("#governor-check").on("change", function () {
+      const active = $(this).is(":checked");
+      $("#speed-sub").text(active ? "mph — walkway governed (12 mph max)" : "⚠️ Governor override alert — walkway limit active");
+      if (window.showToast) showToast(active ? "12 mph pedestrian speed governor enabled" : "Speed governor warning toggled", active ? "success" : "warning");
+    });
 
     // 4b. Eco-Transit: Claim Next Delivery
     $("#claim-delivery, #claim-delivery-btn").on("click", () => {
@@ -678,7 +713,13 @@ const CampusEco = (() => {
       });
     });
 
-    // 7. Recipient: Track Package Lookup
+    // 7. Recipient: Track Package Lookup & Quick-Try Pills
+    $(".quick-track-btn").on("click", function () {
+      const id = $(this).data("track");
+      $("#tracking-number").val(id);
+      $("#tracking-form").trigger("submit");
+    });
+
     $("#tracking-form").on("submit", e => {
       e.preventDefault();
       safe("recipient", async () => {

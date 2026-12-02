@@ -331,6 +331,10 @@ tbody td { padding: 12px 16px; vertical-align: middle; }
   background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2);
   color: #fff;
 }
+.dispatch-panel select option {
+  color: #1E1535;
+  background: #FFFFFF;
+}
 .dispatch-panel input::placeholder { color: rgba(255,255,255,0.4); }
 .dispatch-preview {
   background: rgba(255,255,255,0.08); border-radius: var(--radius-sm);

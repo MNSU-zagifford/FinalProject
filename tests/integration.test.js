@@ -208,6 +208,14 @@ test("MNSU CampusEco Production Suite", async t => {
     assert.equal(signedPkg.package.status, "Delivered");
     assert.equal(signedPkg.package.signedBy, "Pratik Niroula");
 
+    // 4b. Duplicate signature attempt is blocked (409 Conflict)
+    const doubleSignRes = await fetch(`${baseUrl}/api/packages`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tracking: "PROD-2026", status: "Delivered", signedBy: "Tamper User" })
+    });
+    assert.equal(doubleSignRes.status, 409);
+
     // 5. Operator CSV manifest export works
     const csvRes = await fetch(`${baseUrl}/api/packages/export.csv`, {
       headers: { "Authorization": `Bearer ${operatorToken}` }

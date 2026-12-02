@@ -43,10 +43,20 @@ if (!$pdo) {
     exit();
 }
 
-// 1. Register new operator/courier with bcrypt password hash
+// 1. Register new recipient account with bcrypt password hash (never accept unauthenticated staff role)
 if ($action === 'register') {
     $email = filter_var(trim((string)($data['email'] ?? '')), FILTER_VALIDATE_EMAIL);
-    $role = in_array($data['role'] ?? '', ['operator', 'courier', 'recipient'], true) ? $data['role'] : 'recipient';
+    if (!preg_match('/^[A-Za-z0-9_]{3,32}$/', $username)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Username must be 3-32 alphanumeric/underscore characters.']);
+        exit();
+    }
+    if (strlen($password) < 8) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Password must be at least 8 characters.']);
+        exit();
+    }
+    $role = 'recipient';
 
     if (!$email) {
         http_response_code(400);

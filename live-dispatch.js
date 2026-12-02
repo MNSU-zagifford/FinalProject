@@ -18,6 +18,21 @@ angular.module("campusEcoLive", [])
       "Afternoon priority packages staged at Ellis Avenue Logistics Hub."
     ];
 
+    // Hydrate saved dispatch note & filter from backend on load
+    if (window.location.protocol.startsWith("http")) {
+      fetch("/api/dispatch")
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.dispatch) {
+            $scope.$applyAsync(function () {
+              $scope.note = data.dispatch.note || $scope.note;
+              $scope.view = data.dispatch.view || $scope.view;
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
     $scope.applyPreset = function (text) {
       $scope.note = text;
     };
